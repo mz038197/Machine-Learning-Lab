@@ -306,17 +306,28 @@ SCRIPT = r"""<script>
 </script>"""
 
 
-def cols_html(cols, target):
+def cols_html(cols, target, pill):
     # 要預測的欄放最後，其他照 CSV 的順序。
     cols = [c for c in cols if c[0] != target] + [c for c in cols if c[0] == target]
     out = []
     for name, desc in cols:
         if name == target:
             out.append(
-                f'      <div class="col target">\n        <div class="name">{name}<br><span class="pill target">要預測</span></div>\n        <p>{desc}</p>\n      </div>'
+                f'      <div class="col target">\n        <div class="name">{name}<br><span class="pill target">{pill}</span></div>\n        <p>{desc}</p>\n      </div>'
             )
         else:
             out.append(f'      <div class="col">\n        <div class="name">{name}</div>\n        <p>{desc}</p>\n      </div>')
+    return "\n".join(out)
+
+
+def step_html(steps):
+    """每一步是 (標題, 說明)，不是請 AI 寫的，再加一個 (…, 誰寫)。"""
+    out = []
+    for i, (title, desc, *who) in enumerate(steps):
+        who = who[0] if who else "請 AI 寫"
+        me = " me" if who == "只有你寫" else ""
+        no = "最後一節" if i == len(steps) - 1 else f"第 {i + 1} 格"
+        out.append(f'      <div class="step{me}"><span class="k">{no} ・ {who}</span><b>{title}</b><p>{desc}</p></div>')
     return "\n".join(out)
 
 
@@ -327,11 +338,14 @@ def page(p):
     header = csv_text.splitlines()[0].split(",")
     target = header.index(p["target"])
     filt = header.index(p["filter"])
-    facts = "\n".join(f'      <div class="fact"><b>{b}</b><span>{s}</span></div>' for b, s in p["facts"])
-    steps = "\n".join(
-        f'      <div class="step{" me" if i == 3 else ""}"><span class="k">{"最後一節 ・ 只有你寫" if i == 3 else f"第 {i + 1} 格 ・ 請 AI 寫"}</span><b>{t}</b><p>{d}</p></div>'
-        for i, (t, d) in enumerate(p["steps"])
+    lines = csv_text.splitlines()
+    first, last = lines[1].split(",")[0], lines[-1].split(",")[0]
+    goal_verb, goal_what, goal_how = p.get("goal", ("要估出", p["target"], "用哪些欄當特徵，由你決定"))
+    facts = "\n".join(
+        f'      <div class="fact"><b>{b.format(rows=len(lines) - 1)}</b><span>{s.format(first=first, last=last)}</span></div>'
+        for b, s in p["facts"]
     )
+    steps = step_html(p["steps"])
     checks = "\n".join(f'      <li><label><input type="checkbox"><span>{c}</span></label></li>' for c in p["checks"])
     return f"""<!doctype html>
 <html lang="zh-Hant">
@@ -340,7 +354,7 @@ def page(p):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{p["title"]}</title>
 {STYLE}
-</head>
+{p.get("extra_style", "")}</head>
 <body>
 <main class="sheet">
 
@@ -356,10 +370,10 @@ def page(p):
 
   <section class="card">
     <div class="goal">
-      <span>要估出</span>
-      <span class="pill">{p["target"]}</span>
+      <span>{goal_verb}</span>
+      <span class="pill">{goal_what}</span>
       <span class="arrow">←</span>
-      <span>用哪些欄當特徵，由你決定</span>
+      <span>{goal_how}</span>
     </div>
     <div class="facts">
 {facts}
@@ -371,7 +385,7 @@ def page(p):
     <h2><span class="no">1</span>認識欄位</h2>
     <p class="intro">{p["row_note"]}</p>
     <div class="cols">
-{cols_html(p["cols"], p["target"])}
+{cols_html(p["cols"], p["target"], p.get("target_pill", "要預測"))}
     </div>
 {p["notes"]}
   </section>
@@ -457,37 +471,48 @@ PLUG_SVG = """    <svg viewBox="0 0 120 120" aria-hidden="true">
 
 PAGES = [
     dict(
-        dir=LIN, csv="taipei2_cabbage.csv", notebook="高麗菜估價.ipynb", title="高麗菜估價委託",
-        svg=CABBAGE_SVG, eyebrow="線性回歸", h1="台北第二果菜批發市場<br>高麗菜均價",
-        lead="2024 到 2026 年，台北市第二果菜批發市場每天都有高麗菜批發交易。想像一天收市後，你已經知道當天的交易量和台北的天氣，請估計那天的平均批發價，看供需怎麼影響價格。這是事後解釋，不是開市前猜明天的價格。",
-        target="平均批發價（元/公斤）", filter="月份",
-        facts=[("796 天", "每一列是一天的行情"), ("6 個欄位", "價格、交易量、天氣")],
-        row_note="一列是一天的行情。",
+        dir=LIN, csv="taipei2_cabbage.csv", notebook="高麗菜猜價.ipynb", title="高麗菜猜價委託",
+        svg=CABBAGE_SVG, eyebrow="線性回歸", h1="下一個交易日<br>高麗菜一公斤多少錢",
+        lead="台北第二果菜批發市場（台北二市場）幾乎每天都有高麗菜批發交易。想像今天剛收市，你手上有到今天為止的價格和交易量。請猜下一個交易日，初秋高麗菜的平均批發價。初秋是高麗菜的一個品種。",
+        target="平均批發價（元/公斤）", target_pill="要猜下一個交易日的", filter="月份",
+        goal=("要猜出", "下一個交易日的平均批發價", "用今天的價格，加上你自己創造的欄位"),
+        facts=[("{rows} 天", "{first} 到 {last}"), ("4 個欄位", "日期、月份、價格、交易量")],
+        row_note="一列是一個交易日。市場休市的日子沒有資料，所以下一個交易日不一定是明天。",
         cols=[
             ("日期", "交易日。"),
             ("月份", "交易日的月份，1 到 12。"),
-            ("平均批發價（元/公斤）", "當天所有高麗菜交易的平均價格。"),
-            ("交易量（噸）", "當天這個市場賣出的高麗菜總重量。"),
-            ("台北近30日均溫（℃）", "到這一天為止，台北最近 30 天的平均氣溫。"),
-            ("台北近7日雨量（毫米）", "到這一天為止，台北最近 7 天的雨量。"),
+            ("平均批發價（元/公斤）", "當天初秋高麗菜的平均價格。到今天為止的可以拿來用，下一個交易日的要猜。"),
+            ("交易量（噸）", "當天這個市場賣出的初秋高麗菜總重量。夏天很少，價格容易亂跳。"),
         ],
-        notes="""    <p class="rule"><strong>可以想想：</strong>交易量和價格的關係不一定是直線。不同年份的行情水準，也可能不一樣。</p>
-    <p class="rule"><strong>留一部分當測試：</strong>隨機留 20% 的日子當測試資料，不要拿來訓練。訓練完，訓練資料和測試資料各算一次 Cost。</p>""",
-        data_note="天氣有空白，前處理時要決定怎麼辦。",
+        notes="""    <p class="rule"><strong>創造欄位：</strong>一天的數字不只能直接用，還可以跟前幾天一起算出新的欄位，例如近 5 日平均。想想菜價漲跌的原因，做一個你自己的欄位。</p>
+    <p class="rule"><strong>要贏過誰：</strong>最簡單的猜法是「跟今天一樣」，這叫基準。看每次猜的和實際差幾元，平均起來就是平均差，越小越好。模型的平均差比基準小，才算學到東西。</p>
+    <p class="rule"><strong>留一部分當測試：</strong>最後 20% 的日子當測試資料，不要拿來訓練，也不要打亂。猜未來時，本來就只能用以前的資料。</p>
+    <p class="rule"><strong>考題：</strong><code>data/cabbage_quiz.json</code> 有 20 題，是別的年份的夏天和秋天。每題給連續 10 個交易日，最後一天是今天，沒有寫日期，也沒有答案。交到島上才知道成績。</p>
+    <p class="rule"><strong>真正的下一個交易日：</strong>另外猜一題還沒發生的。等價格公布，才知道誰猜得準。</p>
+    <p class="rule"><strong>資料來源：</strong>農業部「<a href="https://data.gov.tw/dataset/8066">農產品交易行情</a>」，採用<a href="https://data.gov.tw/license">政府資料開放授權條款－第 1 版</a>。</p>""",
+        data_note="選一個月份來看，可以比較不同年份的同一個月。",
         steps=[
-            ("資料", "讀進資料，看筆數、欄位、哪裡有空白。"),
-            ("前處理", "決定用哪些欄，處理空白，留 20% 當測試，必要時縮放。"),
-            ("訓練", "訓練線性回歸，看係數，比較訓練和測試的 Cost，畫出貼合程度。"),
-            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。"),
+            ("資料", "讀進資料，畫出價格的走勢，算出基準的平均差。"),
+            ("創造欄位", "寫一個函式，從連續 10 個交易日算出今天的欄位。"),
+            ("訓練和比較", "至少比較兩組欄位，看哪一組的平均差小，有沒有贏過基準。"),
+            ("考題和下一個交易日", "用選好的模型，算出 20 題和下一個交易日的預測。"),
+            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。", "只有你寫"),
+            ("交件", "跑一次，產生 <code>交件檔.json</code>，拿到島上交。", "已經寫好"),
         ],
+        extra_style="""<style>
+  @media (min-width: 721px) { .steps { grid-template-columns: repeat(3, 1fr); } }
+  .rule a { color: inherit; }
+</style>
+""",
         libs="numpy、matplotlib、scikit-learn",
         checks=[
-            "這次用了哪些欄，沒用的欄為什麼不用，前處理留下多少列",
-            "有沒有因尺度不同而縮放",
-            "訓練後的係數",
-            "訓練資料和測試資料各自的 Cost",
-            "一張看得出貼合程度的圖",
-            "你自己的判斷：交易量變多時價格怎麼走，溫度或雨量有沒有改這個判斷",
+            "一張價格走勢圖，和基準的平均差",
+            "今天價格，加上至少一個你自己創造的欄位",
+            "至少兩組欄位的比較，每一組的平均差",
+            "選了哪一組欄位，為什麼；有沒有縮放",
+            "20 題考題和下一個交易日的預測",
+            "你自己的判斷：有沒有贏過「猜跟今天一樣」，為什麼",
+            "<code>交件檔.json</code>",
         ],
     ),
     dict(
@@ -520,7 +545,7 @@ PAGES = [
             ("資料", "讀進資料，看筆數、欄位，同一場是不是有兩列。"),
             ("前處理", "處理每場兩列、互為鏡像的問題，決定用哪些欄，必要時縮放。"),
             ("訓練", "訓練邏輯回歸，看係數，畫出贏球機率怎麼走。"),
-            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。"),
+            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。", "只有你寫"),
         ],
         libs="numpy、matplotlib、scikit-learn",
         checks=[
@@ -561,7 +586,7 @@ PAGES = [
             ("資料", "讀進資料，看筆數、欄位、各等級有幾人。"),
             ("前處理", "處理不合理的數值，轉成數字，分出訓練與測試資料，必要時縮放。"),
             ("訓練", "訓練神經網路，再跟沒有隱藏層的模型比正確率，畫出年齡怎麼改變等級。"),
-            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。"),
+            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。", "只有你寫"),
         ],
         libs="numpy、matplotlib、tensorflow",
         checks=[
@@ -599,7 +624,7 @@ PAGES = [
             ("資料", "讀進資料，看筆數和欄位，畫出氣溫和尖峰負載的關係。"),
             ("前處理", "決定用哪些欄，文字欄要轉成數字或不用，留 20% 當測試，必要時縮放。"),
             ("訓練", "訓練線性回歸，看係數，比較訓練和測試的 Cost，畫出貼合程度。"),
-            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。"),
+            ("你的判斷", "用自己的話寫結論，不要請 AI 寫。", "只有你寫"),
         ],
         libs="numpy、matplotlib、scikit-learn",
         checks=[
@@ -616,5 +641,5 @@ PAGES = [
 
 for p in PAGES:
     out = p["dir"] / "委託.html"
-    out.write_text(page(p), encoding="utf-8")
+    out.write_text(page(p), encoding="utf-8", newline="\n")
     print(f"{out.relative_to(ROOT)}  {out.stat().st_size:,} bytes")
