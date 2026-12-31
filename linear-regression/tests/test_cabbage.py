@@ -108,3 +108,31 @@ def test_requests_use_roc_dates(monkeypatch, day, expected) -> None:
     monkeypatch.setattr(cabbage.urllib.request, "urlopen", lambda url, **k: (seen.append(url), _Response([]))[1])
     cabbage.fetch_rows(day, day)
     assert f"StartDate={expected}&EndDate={expected}" in seen[0]
+
+
+@pytest.mark.parametrize("broken,message", [
+    ({"feature_names": ["今天價格"]}, "欄位名稱有 1 個，權重有 2 個"),
+    ({"mu": np.array([26.0])}, "縮放用的平均和標準差"),
+    ({"b": None}, "沒有模型的權重"),
+    ({"trials": [{"features": ["今天價格"]}, "壞掉的一筆"]}, "寫好了"),
+    ({"next_day": 34.1}, "下一個交易日的預測內容不對"),
+])
+def test_broken_optional_parts_do_not_block_the_submission(tmp_path, capsys, broken, message) -> None:
+    path = _save(tmp_path, **broken)
+    assert path is not None
+    assert cabbage.check_file(path, "cabbage-01")[0] == []
+    assert message in capsys.readouterr().out
+
+
+def test_last_notebook_cell_writes_the_file_from_the_names_in_the_hints(tmp_path, monkeypatch) -> None:
+    notebook = json.loads((cabbage.HERE / "高麗菜猜價.ipynb").read_text(encoding="utf-8"))
+    code = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
+    names = dict(predictions=ALL, today="2026-12-31", next_prediction=34.1, chosen_names=["今天價格"], w=[8.9], b=26.0,
+                 mu=None, sigma=None, trials=[], note="一句判斷")
+    for name in names:
+        assert name in "".join(code[:-1])
+    real = cabbage.save_submission
+    monkeypatch.setitem(__import__("sys").modules, "cabbage", cabbage)
+    monkeypatch.setattr(cabbage, "save_submission", lambda **values: real(**values, folder=tmp_path))
+    exec(code[-1], names)
+    assert cabbage.check_file(tmp_path / cabbage.SUBMISSION_NAME, "cabbage-01") == ([], [])

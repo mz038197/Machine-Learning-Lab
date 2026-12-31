@@ -104,18 +104,21 @@ def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b
         "predictions": {q: _number(v) for q, v in dict(predictions).items()},
     }
     if next_day is not None:
-        based_on, prediction = next_day
+        based_on, prediction = next_day if isinstance(next_day, (tuple, list)) and len(next_day) == 2 else (None, None)
         data["next_day"] = {"based_on": str(based_on), "prediction": _optional(prediction)}
-    if w is not None:
-        data["model"] = _model(feature_names, w, b, mu, sigma)
+    problem = None
+    if w is not None and b is not None:
+        data["model"], problem = _model(feature_names, w, b, mu, sigma)
     if trials:
         data["trials"] = [
-            {"features": list(t["features"]), "epochs": _optional(t.get("epochs")), "error": _optional(t["error"])}
-            for t in trials
+            {"features": [str(n) for n in t.get("features", [])], "epochs": _optional(t.get("epochs")), "error": _optional(t.get("error"))}
+            for t in trials if isinstance(t, dict)
         ]
     data["note"] = note
 
     errors, warnings = check_submission(data, quiz_id)
+    if problem:
+        warnings.append(problem)
     path = Path(folder) / SUBMISSION_NAME
     if errors:
         print("還不能交，先修好這些地方：")
@@ -171,21 +174,20 @@ def check_submission(data, quiz_id):
 
 
 def _model(names, w, b, mu, sigma):
+    """回傳 (模型, 問題)。權重只留作紀錄，個數對不上時不附上，不擋交件。"""
     weights = np.ravel(w)
     names = list(names or [])
-    if len(names) != len(weights):
-        raise ValueError(f"欄位名稱有 {len(names)} 個，權重有 {len(weights)} 個，要一樣多。")
     means = np.zeros(len(weights)) if mu is None else np.ravel(mu)
     stds = np.ones(len(weights)) if sigma is None else np.ravel(sigma)
+    if len(names) != len(weights):
+        return None, f"欄位名稱有 {len(names)} 個，權重有 {len(weights)} 個，要一樣多才能附上權重"
     if not len(means) == len(stds) == len(weights):
-        raise ValueError("縮放用的平均和標準差，要跟權重一樣多。")
-    return {
-        "features": [
-            {"name": str(n), "weight": _optional(k), "mean": _optional(m), "std": _optional(s)}
-            for n, k, m, s in zip(names, weights, means, stds)
-        ],
-        "bias": _optional(b),
-    }
+        return None, "縮放用的平均和標準差，要跟權重一樣多才能附上權重"
+    features = [
+        {"name": str(n), "weight": _optional(k), "mean": _optional(m), "std": _optional(s)}
+        for n, k, m, s in zip(names, weights, means, stds)
+    ]
+    return {"features": features, "bias": _optional(b)}, None
 
 
 def _number(value):
