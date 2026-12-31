@@ -12,10 +12,12 @@ def _source(tmp_path: Path) -> Path:
     (source / "data").mkdir(parents=True)
     (source / NOTEBOOK).write_text("notebook", encoding="utf-8")
     (source / "委託.html").write_text("brief", encoding="utf-8")
-    (source / "高麗菜估價.ipynb").write_text("pricing", encoding="utf-8")
+    (source / "高麗菜猜價.ipynb").write_text("pricing", encoding="utf-8")
+    (source / "cabbage.py").write_text("tools", encoding="utf-8")
     (source / "data" / "ex1data1.csv").write_text("1,2\n", encoding="utf-8")
     (source / "data" / "ex1data2.csv").write_text("3,4,5\n", encoding="utf-8")
     (source / "data" / "taipei2_cabbage.csv").write_text("cabbage\n", encoding="utf-8")
+    (source / "data" / "cabbage_quiz.json").write_text("quiz", encoding="utf-8")
     return source
 
 
@@ -38,10 +40,12 @@ def test_writes_experiment_folder_and_adds_packages(tmp_path: Path) -> None:
     assert result.status == "written"
     assert (folder / NOTEBOOK).read_text(encoding="utf-8") == "notebook"
     assert (folder / "委託.html").read_text(encoding="utf-8") == "brief"
-    assert (folder / "高麗菜估價.ipynb").read_text(encoding="utf-8") == "pricing"
+    assert (folder / "高麗菜猜價.ipynb").read_text(encoding="utf-8") == "pricing"
+    assert (folder / "cabbage.py").read_text(encoding="utf-8") == "tools"
     assert (folder / "data" / "ex1data1.csv").read_text(encoding="utf-8") == "1,2\n"
     assert (folder / "data" / "ex1data2.csv").read_text(encoding="utf-8") == "3,4,5\n"
     assert (folder / "data" / "taipei2_cabbage.csv").read_text(encoding="utf-8") == "cabbage\n"
+    assert (folder / "data" / "cabbage_quiz.json").read_text(encoding="utf-8") == "quiz"
     assert calls == [
         ["uv", "add", "--directory", str(project), *PACKAGES],
     ]

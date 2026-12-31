@@ -1,0 +1,90 @@
+{
+  "good_full.json": {
+    "can_grade": true,
+    "errors": [],
+    "warnings": []
+  },
+  "good_negative_and_extra.json": {
+    "can_grade": true,
+    "errors": [],
+    "warnings": []
+  },
+  "warn_minimal.json": {
+    "can_grade": true,
+    "errors": [],
+    "warnings": [
+      "沒有下一個交易日的預測，這次不參加揭曉",
+      "沒有模型的權重",
+      "沒有寫判斷"
+    ]
+  },
+  "warn_bad_next_day.json": {
+    "can_grade": true,
+    "errors": [],
+    "warnings": [
+      "下一個交易日的預測內容不對，這次不參加揭曉",
+      "沒有寫判斷"
+    ]
+  },
+  "bad_missing.json": {
+    "can_grade": false,
+    "errors": [
+      "第 5 題、第 12 題沒有答案"
+    ],
+    "warnings": []
+  },
+  "bad_not_number.json": {
+    "can_grade": false,
+    "errors": [
+      "第 3 題、第 8 題、第 9 題的答案不是數字"
+    ],
+    "warnings": []
+  },
+  "bad_too_big.json": {
+    "can_grade": false,
+    "errors": [
+      "第 4 題的答案不是數字"
+    ],
+    "warnings": []
+  },
+  "bad_nan.json": {
+    "can_grade": false,
+    "errors": [
+      "檔案不是 JSON，或是內容壞掉了"
+    ],
+    "warnings": []
+  },
+  "bad_not_json.json": {
+    "can_grade": false,
+    "errors": [
+      "檔案不是 JSON，或是內容壞掉了"
+    ],
+    "warnings": []
+  },
+  "bad_version.json": {
+    "can_grade": false,
+    "errors": [
+      "格式版本不對，應該是 1"
+    ],
+    "warnings": []
+  },
+  "bad_quiz_id.json": {
+    "can_grade": false,
+    "errors": [
+      "考題編號不對，應該是 cabbage-01"
+    ],
+    "warnings": []
+  },
+  "bad_many.json": {
+    "can_grade": false,
+    "errors": [
+      "格式版本不對，應該是 1",
+      "考題編號不對，應該是 cabbage-01",
+      "第 20 題沒有答案",
+      "第 1 題的答案不是數字"
+    ],
+    "warnings": [
+      "沒有寫判斷"
+    ]
+  }
+}

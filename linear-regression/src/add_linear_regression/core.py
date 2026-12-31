@@ -9,9 +9,10 @@ from pathlib import Path
 FOLDER_NAME = "線性回歸"
 NOTEBOOK_NAME = "線性回歸.ipynb"
 BRIEF_NAME = "委託.html"
-PRICING_NOTEBOOK_NAME = "高麗菜估價.ipynb"
-ROOT_FILES = (NOTEBOOK_NAME, BRIEF_NAME, PRICING_NOTEBOOK_NAME)
-DATA_FILES = ("ex1data1.csv", "ex1data2.csv", "taipei2_cabbage.csv")
+PRICING_NOTEBOOK_NAME = "高麗菜猜價.ipynb"
+TOOLS_NAME = "cabbage.py"
+ROOT_FILES = (NOTEBOOK_NAME, BRIEF_NAME, PRICING_NOTEBOOK_NAME, TOOLS_NAME)
+DATA_FILES = ("ex1data1.csv", "ex1data2.csv", "taipei2_cabbage.csv", "cabbage_quiz.json")
 PACKAGES = ("numpy", "matplotlib", "scikit-learn", "ipykernel", "ipywidgets")
 
 
