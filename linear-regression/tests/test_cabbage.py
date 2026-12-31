@@ -34,6 +34,13 @@ def test_saved_submission_passes_the_check_and_keeps_the_values(tmp_path) -> Non
     assert data["trials"] == [{"features": ["今天價格"], "epochs": None, "error": 4.99}]
 
 
+def test_chosen_is_written_only_when_given(tmp_path) -> None:
+    assert "chosen" not in json.loads(_save(tmp_path).read_text(encoding="utf-8"))
+    path = _save(tmp_path, chosen=np.int64(1))
+    assert json.loads(path.read_text(encoding="utf-8"))["chosen"] == 1
+    assert cabbage.check_file(path, "cabbage-01") == ([], [])
+
+
 def test_model_without_scaling_gets_mean_0_and_std_1(tmp_path) -> None:
     data = json.loads(_save(tmp_path, mu=None, sigma=None).read_text(encoding="utf-8"))
     assert [(f["mean"], f["std"]) for f in data["model"]["features"]] == [(0, 1), (0, 1)]

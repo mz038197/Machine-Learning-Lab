@@ -211,8 +211,9 @@ class _Model:
         return float((x - self.mu) / self.sigma @ self.w + self.b)
 
 
-def _hand_in(model, tried, note):
-    """算出考題和下一個交易日的預測，寫出交件檔。回傳 (有沒有寫成, 給學生看的字)。"""
+def _hand_in(tried, chosen, note):
+    """交 tried 的第 chosen 個（從 0 開始）。算出考題和下一個交易日的預測，寫出交件檔。回傳 (有沒有寫成, 給學生看的字)。"""
+    model = tried[chosen]
     said = io.StringIO()  # cabbage.py 用 print 說話，按鈕裡的 print 在 VS Code 看不到，改放到畫面上
     with contextlib.redirect_stdout(said):
         today, days = latest_days()
@@ -222,6 +223,7 @@ def _hand_in(model, tried, note):
             next_day=(today, next_price),
             feature_names=model.names, w=model.w, b=model.b, mu=model.mu, sigma=model.sigma,
             trials=[{"features": m.names, "epochs": m.rounds, "error": m.error} for m in tried],
+            chosen=chosen + 1,
             note=note,
         )
     lines = [f"今天是 {today}，下一個交易日猜 {next_price:.1f} 元/公斤。"] if path else []
@@ -296,7 +298,7 @@ def 高麗菜猜價():
         submit.disabled = True
         result.value = _card("正在產生交件檔……")
         try:
-            done, lines = _hand_in(tried[state["chosen"]], tried, finding.value.strip())
+            done, lines = _hand_in(tried, state["chosen"], finding.value.strip())
         except Exception as problem:  # 按鈕裡的錯誤在 VS Code 看不到，一定要寫在畫面上
             done, lines = False, [str(problem)]
             if (HERE / SUBMISSION_NAME).is_file():

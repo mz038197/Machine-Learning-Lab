@@ -208,6 +208,10 @@ def test_a_new_try_keeps_the_choice(sections, folder) -> None:
     pricing.click("產生交件檔")
     assert submission(folder)["model"]["features"][0]["name"] == "今天價格"
     assert submission(folder)["trials"][1]["epochs"] == 10
+    assert submission(folder)["chosen"] == 2
+    pricing.click("第 1 次")
+    pricing.click("產生交件檔")
+    assert submission(folder)["chosen"] == 1
 
 
 def test_choosing_a_worse_setting_warns_but_does_not_block(sections) -> None:
