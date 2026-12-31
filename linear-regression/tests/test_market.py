@@ -298,3 +298,24 @@ def test_failed_hand_in_tells_the_student_and_can_be_retried(sections, folder) -
     (folder / "交件檔.json").rmdir()
     pricing.click("產生交件檔")
     assert "交件檔做好了" in pricing.text()
+
+
+def test_failed_second_hand_in_says_the_file_in_the_folder_is_old(sections, folder) -> None:
+    pricing = start_pricing(sections[1])
+    try_setting(pricing, ["今天價格"], 100)
+    try_setting(pricing, ["今天價格"], 1000)
+    pricing.click("第 1 次")
+    pricing.click("產生交件檔")
+    assert "之前產生的" not in pricing.text()
+    pricing.click("第 2 次")
+    old = folder / "交件檔.json"
+    old.chmod(0o444)  # 唯讀，寫不進去
+    try:
+        pricing.click("產生交件檔")
+    finally:
+        old.chmod(0o644)
+    assert "沒有做出交件檔" in pricing.text()
+    assert "資料夾裡的 交件檔.json 是之前產生的，不是這次的，先不要交" in pricing.text()
+    pricing.click("產生交件檔")
+    assert "交件檔做好了" in pricing.text()
+    assert "之前產生的" not in pricing.text()

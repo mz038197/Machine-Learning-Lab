@@ -13,7 +13,7 @@ from pathlib import Path
 import ipywidgets as W
 import numpy as np
 
-from cabbage import WINDOW, latest_days, load_quiz, read_rows, save_submission
+from cabbage import SUBMISSION_NAME, WINDOW, latest_days, load_quiz, read_rows, save_submission
 
 HERE = Path(__file__).resolve().parent
 ME, AI = "#1565c0", "#e65100"
@@ -299,6 +299,8 @@ def 高麗菜猜價():
             done, lines = _hand_in(tried[state["chosen"]], tried, finding.value.strip())
         except Exception as problem:  # 按鈕裡的錯誤在 VS Code 看不到，一定要寫在畫面上
             done, lines = False, [str(problem)]
+            if (HERE / SUBMISSION_NAME).is_file():
+                lines.insert(0, f"資料夾裡的 {SUBMISSION_NAME} 是之前產生的，不是這次的，先不要交。")
         if done and not finding.value.strip():
             lines = [line for line in lines if "沒有寫判斷" not in line]  # 換成下面這句，入門本叫「發現」
             lines.append("提醒：還沒寫發現。寫好再按一次，就會放進交件檔。")
