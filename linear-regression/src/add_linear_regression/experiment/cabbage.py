@@ -95,8 +95,11 @@ def _roc(day):
 # ---- 交件檔 ----
 
 def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b=None,
-                    mu=None, sigma=None, trials=None, note="", folder=HERE):
-    """檢查過再寫出 交件檔.json。不能評分時不寫檔，印出每一個要修的地方，回傳 None。"""
+                    mu=None, sigma=None, trials=None, chosen=None, note="", folder=HERE):
+    """檢查過再寫出 交件檔.json。不能評分時不寫檔，印出每一個要修的地方，回傳 None。
+
+    chosen 是交的是 trials 的第幾組，從 1 開始，可以不給。
+    """
     quiz_id, _ = load_quiz()
     data = {
         "version": VERSION,
@@ -114,6 +117,8 @@ def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b
             {"features": [str(n) for n in t.get("features", [])], "epochs": _optional(t.get("epochs")), "error": _optional(t.get("error"))}
             for t in trials if isinstance(t, dict)
         ]
+    if chosen is not None:
+        data["chosen"] = _optional(chosen)
     data["note"] = note
 
     errors, warnings = check_submission(data, quiz_id)

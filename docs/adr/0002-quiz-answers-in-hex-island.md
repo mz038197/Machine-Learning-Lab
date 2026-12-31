@@ -11,6 +11,6 @@
 
 ## Consequences
 
-- hex-island 的 `npm start` 會送出整個 repo，包含 `server/`。放了答案以後，不能用它開給學生。
+- 執行 hex-island 要用 wrangler。不要用 `npx serve` 這類工具，它會送出整個 repo，包含 `server/` 裡的答案。
 - 重新出題時要改兩個 repo，兩邊用 `quiz_id` 對應。
 - 本 repo 的舊資料和 git 歷史裡已經有的日子，不能拿來出題。
