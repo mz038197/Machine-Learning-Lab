@@ -136,3 +136,12 @@ def test_last_notebook_cell_writes_the_file_from_the_names_in_the_hints(tmp_path
     monkeypatch.setattr(cabbage, "save_submission", lambda **values: real(**values, folder=tmp_path))
     exec(code[-1], names)
     assert cabbage.check_file(tmp_path / cabbage.SUBMISSION_NAME, "cabbage-01") == ([], [])
+
+
+def test_feature_names_can_be_a_numpy_array(tmp_path) -> None:
+    names = np.array(["今天價格", "近 5 日平均"])
+    path = _save(tmp_path, feature_names=names, trials=[{"features": names, "epochs": None, "error": 4.89}])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert [f["name"] for f in data["model"]["features"]] == ["今天價格", "近 5 日平均"]
+    assert data["trials"][0]["features"] == ["今天價格", "近 5 日平均"]
+    assert cabbage.check_file(path, "cabbage-01") == ([], [])

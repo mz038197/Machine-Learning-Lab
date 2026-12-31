@@ -176,7 +176,7 @@ def check_submission(data, quiz_id):
 def _model(names, w, b, mu, sigma):
     """回傳 (模型, 問題)。權重只留作紀錄，個數對不上時不附上，不擋交件。"""
     weights = np.ravel(w)
-    names = list(names or [])
+    names = [] if names is None else list(names)
     means = np.zeros(len(weights)) if mu is None else np.ravel(mu)
     stds = np.ones(len(weights)) if sigma is None else np.ravel(sigma)
     if len(names) != len(weights):
