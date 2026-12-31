@@ -1,11 +1,11 @@
-// 榜單.html 的邏輯測試。執行：node --test "tools/tests/*.test.mjs"
-// 從 榜單.html 抓出 <script id="榜單邏輯"> 那一段，在乾淨的環境裡跑。
+// ranking.html 的邏輯測試。執行：node --test "tools/tests/*.test.mjs"
+// 從 ranking.html 抓出 <script id="榜單邏輯"> 那一段，在乾淨的環境裡跑。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const html = readFileSync(new URL("../榜單.html", import.meta.url), "utf8");
+const html = readFileSync(new URL("../ranking.html", import.meta.url), "utf8");
 const 邏輯 = html.match(/<script id="榜單邏輯">([\s\S]*?)<\/script>/)[1];
 const 環境 = vm.createContext({});
 vm.runInContext(邏輯, 環境);
