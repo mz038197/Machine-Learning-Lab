@@ -14,6 +14,8 @@ def _source(tmp_path: Path) -> Path:
     (source / "委託.html").write_text("brief", encoding="utf-8")
     (source / "高麗菜猜價.ipynb").write_text("pricing", encoding="utf-8")
     (source / "cabbage.py").write_text("tools", encoding="utf-8")
+    (source / "菜市場入門.ipynb").write_text("beginner", encoding="utf-8")
+    (source / "market.py").write_text("market", encoding="utf-8")
     (source / "data" / "ex1data1.csv").write_text("1,2\n", encoding="utf-8")
     (source / "data" / "ex1data2.csv").write_text("3,4,5\n", encoding="utf-8")
     (source / "data" / "taipei2_cabbage.csv").write_text("cabbage\n", encoding="utf-8")
@@ -42,6 +44,8 @@ def test_writes_experiment_folder_and_adds_packages(tmp_path: Path) -> None:
     assert (folder / "委託.html").read_text(encoding="utf-8") == "brief"
     assert (folder / "高麗菜猜價.ipynb").read_text(encoding="utf-8") == "pricing"
     assert (folder / "cabbage.py").read_text(encoding="utf-8") == "tools"
+    assert (folder / "菜市場入門.ipynb").read_text(encoding="utf-8") == "beginner"
+    assert (folder / "market.py").read_text(encoding="utf-8") == "market"
     assert (folder / "data" / "ex1data1.csv").read_text(encoding="utf-8") == "1,2\n"
     assert (folder / "data" / "ex1data2.csv").read_text(encoding="utf-8") == "3,4,5\n"
     assert (folder / "data" / "taipei2_cabbage.csv").read_text(encoding="utf-8") == "cabbage\n"

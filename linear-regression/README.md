@@ -2,7 +2,9 @@
 
 把實驗夾寫進學生專案的 `線性回歸/`，並在該專案根目錄裝上 numpy、matplotlib、scikit-learn、ipykernel、ipywidgets。
 
-實驗夾裡有實驗本 `線性回歸.ipynb`、委託 `委託.html`、工作本 `高麗菜猜價.ipynb`、工作本用的小工具 `cabbage.py`，以及 `data/` 的三份 csv 和考題 `cabbage_quiz.json`。實驗本做完後，用瀏覽器打開 `委託.html` 開始。
+實驗夾裡有實驗本 `線性回歸.ipynb`、委託 `委託.html`、工作本 `高麗菜猜價.ipynb`、工作本用的小工具 `cabbage.py`，入門本 `菜市場入門.ipynb`、入門本用的程式 `market.py`，以及 `data/` 的三份 csv 和考題 `cabbage_quiz.json`。實驗本做完後，用瀏覽器打開 `委託.html` 開始。
+
+入門班只用 `菜市場入門.ipynb`：在 VS Code 打開，按「全部執行」，之後只用滑桿和按鈕，做到產生 `交件檔.json`。不用做實驗本，也不用讀 `委託.html`。試過的設定不存檔，重開 VS Code 要重試。
 
 已有 `線性回歸/` 時不覆寫檔案，只補還沒有的相依。
 

@@ -19,7 +19,11 @@ where = ["src"]
 add_linear_regression = ["experiment/*", "experiment/data/*"]
 
 [dependency-groups]
-dev = ["numpy>=2", "pytest>=8.0"]
+dev = [
+    "ipywidgets>=8",
+    "numpy>=2",
+    "pytest>=8.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
