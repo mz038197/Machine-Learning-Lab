@@ -136,6 +136,7 @@ def test_best_possible_line_ties_with_the_ai(common, fast) -> None:
     press(line, "讓 AI 來")
     assert "平手" in line.text()
     assert "AI 比較準，" not in line.text()
+    assert "平方誤差，不是平均差" in line.text()
 
 
 def test_no_slider_position_beats_the_ai(common) -> None:
