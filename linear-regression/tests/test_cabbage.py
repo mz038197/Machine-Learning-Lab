@@ -41,6 +41,24 @@ def test_chosen_is_written_only_when_given(tmp_path) -> None:
     assert cabbage.check_file(path, "cabbage-01") == ([], [])
 
 
+@pytest.mark.parametrize("chosen,message", [
+    (1, "第 1 組用的欄位是 今天價格，交的模型用的是 今天價格、近 5 日平均"),
+    (0, "第幾組"),
+    (2, "第幾組"),
+    ("第 1 組", "第幾組"),
+])
+def test_choice_that_does_not_fit_the_model_warns_but_still_saves(tmp_path, capsys, chosen, message) -> None:
+    path = _save(tmp_path, chosen=chosen)
+    assert cabbage.check_file(path, "cabbage-01") == ([], [])
+    assert message in capsys.readouterr().out
+
+
+def test_choice_that_fits_the_model_does_not_warn(tmp_path, capsys) -> None:
+    trials = [{"features": ["今天價格"]}, {"features": ["今天價格", "近 5 日平均"]}]
+    _save(tmp_path, trials=trials, chosen=2)
+    assert "提醒" not in capsys.readouterr().out
+
+
 def test_model_without_scaling_gets_mean_0_and_std_1(tmp_path) -> None:
     data = json.loads(_save(tmp_path, mu=None, sigma=None).read_text(encoding="utf-8"))
     assert [(f["mean"], f["std"]) for f in data["model"]["features"]] == [(0, 1), (0, 1)]
@@ -131,11 +149,12 @@ def test_broken_optional_parts_do_not_block_the_submission(tmp_path, capsys, bro
     assert message in capsys.readouterr().out
 
 
-def test_last_notebook_cell_writes_the_file_from_the_names_in_the_hints(tmp_path, monkeypatch) -> None:
-    notebook = json.loads((cabbage.HERE / "高麗菜猜價.ipynb").read_text(encoding="utf-8"))
+def test_last_notebook_cell_writes_the_file_from_the_names_in_the_hints(tmp_path, monkeypatch, capsys) -> None:
+    notebook = json.loads((cabbage.HERE / "高麗菜猜價_進階.ipynb").read_text(encoding="utf-8"))
     code = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
     names = dict(predictions=ALL, today="2026-12-31", next_prediction=34.1, chosen_names=["今天價格"], w=[8.9], b=26.0,
-                 mu=None, sigma=None, trials=[], note="一句判斷")
+                 mu=None, sigma=None, chosen=1, note="一句判斷",
+                 trials=[{"features": ["今天價格"], "epochs": None, "error": 4.99}])
     for name in names:
         assert name in "".join(code[:-1])
     real = cabbage.save_submission
@@ -143,6 +162,8 @@ def test_last_notebook_cell_writes_the_file_from_the_names_in_the_hints(tmp_path
     monkeypatch.setattr(cabbage, "save_submission", lambda **values: real(**values, folder=tmp_path))
     exec(code[-1], names)
     assert cabbage.check_file(tmp_path / cabbage.SUBMISSION_NAME, "cabbage-01") == ([], [])
+    assert json.loads((tmp_path / cabbage.SUBMISSION_NAME).read_text(encoding="utf-8"))["chosen"] == 1
+    assert "提醒" not in capsys.readouterr().out
 
 
 def test_feature_names_can_be_a_numpy_array(tmp_path) -> None:

@@ -1,6 +1,9 @@
+import sys
 from pathlib import Path
 
-from add_convolutional_neural_networks.core import default_source_dir, materialize
+import pytest
+
+from add_convolutional_neural_networks.core import default_source_dir, materialize, run_uv
 
 NOTEBOOK = "卷積神經網路.ipynb"
 PACKAGES = ["numpy", "matplotlib", "tensorflow", "ipykernel"]
@@ -48,6 +51,8 @@ def test_inits_uv_project_when_pyproject_is_missing(tmp_path: Path) -> None:
     assert calls[0] == [
         "uv",
         "init",
+        "--name",
+        "student-project",
         "--bare",
         "--vcs",
         "none",
@@ -136,3 +141,9 @@ def test_packaged_source_has_the_notebook_and_data() -> None:
     source = default_source_dir()
     assert (source / NOTEBOOK).is_file()
     assert (source / "data" / "mnist_small.npz").is_file()
+
+
+def test_uv_output_is_read_as_utf8() -> None:
+    script = "import sys; sys.stderr.buffer.write('找不到 D:/小菜園'.encode('utf-8')); sys.exit(1)"
+    with pytest.raises(RuntimeError, match="找不到 D:/小菜園"):
+        run_uv([sys.executable, "-c", script])
