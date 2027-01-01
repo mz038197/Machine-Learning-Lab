@@ -69,6 +69,9 @@ def test_whole_notebook_runs_and_matches_the_expected_numbers(kernel, code_cells
     plt.close("all")
     assert np.allclose(kernel.names["model"].coef_, kernel.names["w_multi"], atol=0.1)
     assert round(float(kernel.names["w"]), 3) == 1.060
+    output = capsys.readouterr().out
+    assert "只用來客數：平均差 3.25 萬元，R² 0.63" in output
+    assert "來客數加收入：平均差 1.28 萬元，R² 0.94" in output
 
 
 def test_deep_part_runs_without_the_common_part(kernel, code_cells) -> None:
@@ -219,4 +222,10 @@ def test_advanced_hand_in_matches_the_chosen_try_and_passes_the_check(kernel, co
 
     for name, days in cabbage.load_quiz()[1].items():
         assert data["predictions"][name] == pytest.approx(by_the_document(days))
-    assert "提醒" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "提醒" not in output
+    assert "老闆的老方法平均差 5.17 元，R² 0.66" in output
+    assert output.count("訓練平均差") == len(data["trials"])
+    for line in output.splitlines():
+        if "訓練平均差" in line:
+            assert line.count("R²") == 3
