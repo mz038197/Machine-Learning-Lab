@@ -1,6 +1,6 @@
 """高麗菜猜價的小工具：讀考題、拿最近 10 個交易日、檢查和產生交件檔。
 
-已經寫好，不用改。工作本會用到這三個：
+已經寫好，不用改。進階班的委託本會用到這三個：
 
     from cabbage import load_quiz, latest_days, save_submission
 
@@ -98,7 +98,7 @@ def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b
                     mu=None, sigma=None, trials=None, chosen=None, note="", folder=HERE):
     """檢查過再寫出 交件檔.json。不能評分時不寫檔，印出每一個要修的地方，回傳 None。
 
-    chosen 是交的是 trials 的第幾組，從 1 開始，可以不給。
+    chosen 是交 trials 的第幾組，從 1 開始，可以不給。那一組的欄位和 feature_names 不同時提醒，不擋。
     """
     quiz_id, _ = load_quiz()
     data = {
@@ -124,6 +124,8 @@ def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b
     errors, warnings = check_submission(data, quiz_id)
     if problem:
         warnings.append(problem)
+    if chosen is not None:
+        warnings += _chosen_problems(data.get("trials", []), data["chosen"], feature_names)
     path = Path(folder) / SUBMISSION_NAME
     if errors:
         print("還不能交，先修好這些地方：")
@@ -193,6 +195,16 @@ def _model(names, w, b, mu, sigma):
         for n, k, m, s in zip(names, weights, means, stds)
     ]
     return {"features": features, "bias": _optional(b)}, None
+
+
+def _chosen_problems(trials, chosen, names):
+    """交的是第幾組，要和模型用的欄位對得上。"""
+    if not isinstance(chosen, int) or not 1 <= chosen <= len(trials):
+        return [f"chosen 要寫交 trials 的第幾組，從 1 開始算，現在 trials 有 {len(trials)} 組"]
+    tried, used = trials[chosen - 1]["features"], [str(n) for n in ([] if names is None else names)]
+    if tried != used:
+        return [f"第 {chosen} 組用的欄位是 {'、'.join(tried)}，交的模型用的是 {'、'.join(used)}，兩邊不一樣"]
+    return []
 
 
 def _number(value):

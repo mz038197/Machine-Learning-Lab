@@ -1,154 +1,39 @@
-"""照學生的樣子操作入門本：裝好實驗夾、跑每一格，再按按鈕、拉滑桿、看畫面上的字。"""
-import asyncio
+"""照學生的樣子操作入門班的委託本。平均差的數字是另外寫程式算出來的。"""
 import json
-import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 import ipywidgets as W
 import pytest
 
-from add_linear_regression.core import default_source_dir, materialize
-
-NOTEBOOK = "菜市場入門.ipynb"
-
-
-class Section:
-    """入門本的一節。找東西時只看得到沒有藏起來的。"""
-
-    def __init__(self, box: W.Widget) -> None:
-        self.box = box
-
-    def visible(self, kind=W.Widget) -> list:
-        def walk(widget):
-            if widget.layout.display == "none":
-                return
-            yield widget
-            for child in getattr(widget, "children", ()):
-                yield from walk(child)
-
-        return [w for w in walk(self.box) if isinstance(w, kind)]
-
-    def text(self) -> str:
-        return "\n".join(w.value for w in self.visible(W.HTML))
-
-    def named(self, name: str):
-        return next(w for w in self.visible() if getattr(w, "description", None) == name)
-
-    def click(self, name: str) -> None:
-        button = self.named(name)
-        assert not button.disabled, f"「{name}」還不能按"
-        button.click()
+NOTEBOOK = "高麗菜猜價_入門.ipynb"
 
 
 @pytest.fixture
-def folder(tmp_path: Path) -> Path:
-    materialize(tmp_path, source_dir=default_source_dir(), run_uv=lambda args: None)
-    return tmp_path / "線性回歸"
+def pricing_cell(kernel, code_cells):
+    return kernel.run(code_cells(NOTEBOOK))[0]
 
 
-@pytest.fixture
-def sections(folder: Path, monkeypatch) -> list[Section]:
-    monkeypatch.setattr(urllib.request, "urlopen", _refuse)
-    monkeypatch.syspath_prepend(str(folder))
-    for name in ("market", "cabbage"):
-        monkeypatch.delitem(sys.modules, name, raising=False)
-    names: dict[str, object] = {}
-    shown = []
-    for source in code_cells(folder):
-        if source.startswith("from "):
-            exec(source, names)
-        else:
-            shown.append(Section(eval(source, names)))
-    yield shown
-    for name in ("market", "cabbage"):
-        sys.modules.pop(name, None)
+def test_every_code_cell_is_one_line(code_cells) -> None:
+    assert all(len(source.splitlines()) == 1 for source in code_cells(NOTEBOOK))
 
 
-def _refuse(*_, **__):
-    raise urllib.error.URLError("no network")
+def test_price_chart_is_shown_before_the_guess(pricing_cell) -> None:
+    assert "以前的菜價" in pricing_cell.text()
+    assert "<polyline" in pricing_cell.text()
+    assert "nan" not in pricing_cell.text()
 
-
-def code_cells(folder: Path) -> list[str]:
-    document = json.loads((folder / NOTEBOOK).read_text(encoding="utf-8"))
-    return ["".join(c["source"]) for c in document["cells"] if c["cell_type"] == "code"]
-
-
-def let_ai_play(section: Section) -> list[str]:
-    """按「讓 AI 來」，等它練完，回傳過程中畫面上的字。"""
-    seen = []
-
-    async def play():
-        section.click("讓 AI 來")
-        while len(asyncio.all_tasks()) > 1:
-            seen.append(section.text())
-            await asyncio.sleep(0.01)
-
-    asyncio.run(play())
-    return seen
-
-
-def test_every_code_cell_is_one_line(folder: Path) -> None:
-    assert all(len(source.splitlines()) == 1 for source in code_cells(folder))
-
-
-def test_line_challenge_starts_after_a_guess(sections) -> None:
-    line = sections[0]
-    assert line.visible(W.FloatSlider) == []
-    line.click("變多")
-    assert len(line.visible(W.FloatSlider)) == 2
-    assert line.named("讓 AI 來").disabled
-
-
-def test_dragging_a_slider_moves_the_line_and_the_score(sections) -> None:
-    line = sections[0]
-    line.click("變少")
-    before = line.text()
-    line.named("斜度").value = 1.15
-    line.named("高低").value = -3
-    assert line.named("斜度").continuous_update
-    assert "你的平均差 1.24 萬元" in line.text()
-    assert line.text() != before
-    assert not line.named("讓 AI 來").disabled
-
-
-def test_ai_line_gets_closer_step_by_step_and_is_compared(sections) -> None:
-    line = sections[0]
-    line.click("變多")
-    line.named("斜度").value = 0.5
-    line.named("高低").value = 0
-    assert "說出發現" not in line.text()
-    seen = let_ai_play(line)
-    assert len(set(seen)) > 10
-    assert "AI 的平均差 1.24 萬元" in line.text()
-    assert "AI 比較準" in line.text()
-    assert "說出發現" in line.text()
-
-
-def test_best_possible_line_ties_with_the_ai(sections) -> None:
-    line = sections[0]
-    line.click("變多")
-    line.named("斜度").value = 1.15
-    line.named("高低").value = -3
-    let_ai_play(line)
-    assert "你和 AI 一樣準" in line.text()
-    assert "你贏了" not in line.text()
-
-
-# ---- 第二節：高麗菜猜價。平均差的數字是另外寫程式算出來的。 ----
 
 FEATURES = ["今天價格", "近 10 日平均", "今天交易量", "月份"]
 
 
-def try_setting(section: Section, features: list[str], rounds: int) -> None:
+def try_setting(section, features: list[str], rounds: int) -> None:
     for name in FEATURES:
         section.named(name).value = name in features
     section.named("訓練次數").value = rounds
     section.click("訓練")
 
 
-def start_pricing(section: Section) -> Section:
+def start_pricing(section):
     section.click("準一點")
     return section
 
@@ -157,17 +42,17 @@ def submission(folder: Path) -> dict:
     return json.loads((folder / "交件檔.json").read_text(encoding="utf-8"))
 
 
-def test_pricing_starts_after_a_guess_and_shows_the_baseline(sections) -> None:
-    pricing = sections[1]
+def test_pricing_starts_after_a_guess_and_shows_the_baseline(pricing_cell) -> None:
+    pricing = pricing_cell
     assert pricing.visible(W.Checkbox) == []
     pricing.click("準一點")
     assert [c.description for c in pricing.visible(W.Checkbox)] == FEATURES
-    assert "猜跟今天一樣" in pricing.text()
+    assert "老闆的老方法" in pricing.text()
     assert "5.17" in pricing.text()
 
 
-def test_training_needs_at_least_one_kind_of_data(sections) -> None:
-    pricing = start_pricing(sections[1])
+def test_training_needs_at_least_one_kind_of_data(pricing_cell) -> None:
+    pricing = start_pricing(pricing_cell)
     for name in FEATURES:
         pricing.named(name).value = False
     assert pricing.named("訓練").disabled
@@ -175,8 +60,8 @@ def test_training_needs_at_least_one_kind_of_data(sections) -> None:
     assert not pricing.named("訓練").disabled
 
 
-def test_each_try_adds_a_row(sections) -> None:
-    pricing = start_pricing(sections[1])
+def test_each_try_adds_a_row(pricing_cell) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 10)
     assert "14.03" in pricing.text()
     try_setting(pricing, ["今天價格", "今天交易量"], 100)
@@ -186,8 +71,8 @@ def test_each_try_adds_a_row(sections) -> None:
     assert "14.03" in pricing.text()
 
 
-def test_hand_in_needs_two_different_settings_and_a_choice(sections, folder) -> None:
-    pricing = start_pricing(sections[1])
+def test_hand_in_needs_two_different_settings_and_a_choice(pricing_cell, folder) -> None:
+    pricing = start_pricing(pricing_cell)
     assert pricing.named("產生交件檔").disabled
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 100)
@@ -198,8 +83,8 @@ def test_hand_in_needs_two_different_settings_and_a_choice(sections, folder) -> 
     assert not (folder / "交件檔.json").exists()
 
 
-def test_a_new_try_keeps_the_choice(sections, folder) -> None:
-    pricing = start_pricing(sections[1])
+def test_a_new_try_keeps_the_choice(pricing_cell, folder) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 10)
     assert pricing.named("產生交件檔").disabled
@@ -214,8 +99,8 @@ def test_a_new_try_keeps_the_choice(sections, folder) -> None:
     assert submission(folder)["chosen"] == 1
 
 
-def test_choosing_a_worse_setting_warns_but_does_not_block(sections) -> None:
-    pricing = start_pricing(sections[1])
+def test_choosing_a_worse_setting_warns_but_does_not_block(pricing_cell) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 10)
     try_setting(pricing, ["今天價格"], 100)
     pricing.click("第 1 次")
@@ -225,8 +110,8 @@ def test_choosing_a_worse_setting_warns_but_does_not_block(sections) -> None:
     assert "不是最準的" not in pricing.text()
 
 
-def test_equally_accurate_settings_do_not_warn(sections) -> None:
-    pricing = start_pricing(sections[1])
+def test_equally_accurate_settings_do_not_warn(pricing_cell) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 1000)
     for name in ("第 1 次", "第 2 次"):
@@ -234,8 +119,8 @@ def test_equally_accurate_settings_do_not_warn(sections) -> None:
         assert "不是最準的" not in pricing.text()
 
 
-def test_hand_in_file_is_complete_and_follows_the_documented_formula(sections, folder) -> None:
-    pricing = start_pricing(sections[1])
+def test_hand_in_file_is_complete_and_follows_the_documented_formula(pricing_cell, folder) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, FEATURES, 1000)
     pricing.click("第 2 次")
@@ -268,8 +153,8 @@ def test_hand_in_file_is_complete_and_follows_the_documented_formula(sections, f
 
 
 @pytest.mark.parametrize("note", ["", "  "])
-def test_missing_finding_warns_but_still_hands_in(sections, folder, note) -> None:
-    pricing = start_pricing(sections[1])
+def test_missing_finding_warns_but_still_hands_in(pricing_cell, folder, note) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 1000)
     pricing.click("第 1 次")
@@ -280,8 +165,8 @@ def test_missing_finding_warns_but_still_hands_in(sections, folder, note) -> Non
     assert (folder / "交件檔.json").exists()
 
 
-def test_changing_the_finding_after_hand_in_says_to_press_again(sections) -> None:
-    pricing = start_pricing(sections[1])
+def test_changing_the_finding_after_hand_in_says_to_press_again(pricing_cell) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 1000)
     pricing.click("第 1 次")
@@ -291,8 +176,8 @@ def test_changing_the_finding_after_hand_in_says_to_press_again(sections) -> Non
     assert "交件檔做好了" not in pricing.text()
 
 
-def test_failed_hand_in_tells_the_student_and_can_be_retried(sections, folder) -> None:
-    pricing = start_pricing(sections[1])
+def test_failed_hand_in_tells_the_student_and_can_be_retried(pricing_cell, folder) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 1000)
     pricing.click("第 1 次")
@@ -304,8 +189,8 @@ def test_failed_hand_in_tells_the_student_and_can_be_retried(sections, folder) -
     assert "交件檔做好了" in pricing.text()
 
 
-def test_failed_second_hand_in_says_the_file_in_the_folder_is_old(sections, folder) -> None:
-    pricing = start_pricing(sections[1])
+def test_failed_second_hand_in_says_the_file_in_the_folder_is_old(pricing_cell, folder) -> None:
+    pricing = start_pricing(pricing_cell)
     try_setting(pricing, ["今天價格"], 100)
     try_setting(pricing, ["今天價格"], 1000)
     pricing.click("第 1 次")
@@ -323,3 +208,58 @@ def test_failed_second_hand_in_says_the_file_in_the_folder_is_old(sections, fold
     pricing.click("產生交件檔")
     assert "交件檔做好了" in pricing.text()
     assert "之前產生的" not in pricing.text()
+
+
+def two_tries(pricing):
+    start_pricing(pricing)
+    try_setting(pricing, ["今天價格"], 100)
+    try_setting(pricing, FEATURES, 1000)
+    pricing.click("第 2 次")
+    pricing.visible(W.Text)[0].value = "多看幾種資料比較準"
+
+
+def test_running_the_cells_again_keeps_tries_choice_and_finding(pricing_cell, kernel, code_cells, folder) -> None:
+    two_tries(pricing_cell)
+    again = kernel.run(code_cells(NOTEBOOK))[0]
+    assert "4.99" in again.text() and "4.77" in again.text()
+    assert again.visible(W.Text)[0].value == "多看幾種資料比較準"
+    again.click("產生交件檔")
+    data = submission(folder)
+    assert data["chosen"] == 2
+    assert [t["epochs"] for t in data["trials"]] == [100, 1000]
+    assert data["note"] == "多看幾種資料比較準"
+    try_setting(again, ["月份"], 10)
+    assert again.named("第 3 次")
+
+
+def test_a_hand_in_before_the_rerun_still_goes_stale_when_the_choice_changes(pricing_cell, kernel, code_cells) -> None:
+    two_tries(pricing_cell)
+    pricing_cell.click("產生交件檔")
+    again = kernel.run(code_cells(NOTEBOOK))[0]
+    assert "交件檔做好了" in again.text()
+    again.click("第 1 次")
+    assert "再按一次" in again.text()
+
+
+def test_clear_forgets_tries_and_choice_but_keeps_finding_and_file(pricing_cell, kernel, code_cells, folder) -> None:
+    assert two_tries(pricing_cell) is None
+    pricing_cell.click("產生交件檔")
+    before = submission(folder)
+    pricing_cell.click("清除紀錄")
+    assert "4.77" not in pricing_cell.text()
+    assert "之前產生的" in pricing_cell.text()
+    assert pricing_cell.visible(W.Text)[0].value == "多看幾種資料比較準"
+    assert pricing_cell.named("產生交件檔").disabled
+    assert pricing_cell.named("清除紀錄").disabled
+    assert submission(folder) == before
+    again = kernel.run(code_cells(NOTEBOOK))[0]
+    assert "4.77" not in again.text()
+    try_setting(again, ["今天價格"], 10)
+    assert "第 1 次" in again.text() and "第 2 次" not in again.text()
+
+
+def test_clear_does_not_mention_a_file_that_is_not_there(pricing_cell) -> None:
+    two_tries(pricing_cell)
+    pricing_cell.click("清除紀錄")
+    assert "紀錄清掉了" in pricing_cell.text()
+    assert "之前產生的" not in pricing_cell.text()

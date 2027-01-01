@@ -1,10 +1,11 @@
 import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
-from add_linear_regression.core import materialize, run_uv
+from add_linear_regression.core import DATA_FILES, ROOT_FILES, default_source_dir, materialize, run_uv
 
 NOTEBOOK = "線性回歸.ipynb"
 PACKAGES = ["numpy", "matplotlib", "scikit-learn", "ipykernel", "ipywidgets"]
@@ -15,9 +16,9 @@ def _source(tmp_path: Path) -> Path:
     (source / "data").mkdir(parents=True)
     (source / NOTEBOOK).write_text("notebook", encoding="utf-8")
     (source / "委託.html").write_text("brief", encoding="utf-8")
-    (source / "高麗菜猜價.ipynb").write_text("pricing", encoding="utf-8")
+    (source / "高麗菜猜價_進階.ipynb").write_text("advanced", encoding="utf-8")
     (source / "cabbage.py").write_text("tools", encoding="utf-8")
-    (source / "菜市場入門.ipynb").write_text("beginner", encoding="utf-8")
+    (source / "高麗菜猜價_入門.ipynb").write_text("beginner", encoding="utf-8")
     (source / "market.py").write_text("market", encoding="utf-8")
     (source / "data" / "ex1data1.csv").write_text("1,2\n", encoding="utf-8")
     (source / "data" / "ex1data2.csv").write_text("3,4,5\n", encoding="utf-8")
@@ -45,9 +46,9 @@ def test_writes_experiment_folder_and_adds_packages(tmp_path: Path) -> None:
     assert result.status == "written"
     assert (folder / NOTEBOOK).read_text(encoding="utf-8") == "notebook"
     assert (folder / "委託.html").read_text(encoding="utf-8") == "brief"
-    assert (folder / "高麗菜猜價.ipynb").read_text(encoding="utf-8") == "pricing"
+    assert (folder / "高麗菜猜價_進階.ipynb").read_text(encoding="utf-8") == "advanced"
     assert (folder / "cabbage.py").read_text(encoding="utf-8") == "tools"
-    assert (folder / "菜市場入門.ipynb").read_text(encoding="utf-8") == "beginner"
+    assert (folder / "高麗菜猜價_入門.ipynb").read_text(encoding="utf-8") == "beginner"
     assert (folder / "market.py").read_text(encoding="utf-8") == "market"
     assert (folder / "data" / "ex1data1.csv").read_text(encoding="utf-8") == "1,2\n"
     assert (folder / "data" / "ex1data2.csv").read_text(encoding="utf-8") == "3,4,5\n"
@@ -96,6 +97,30 @@ def test_existing_folder_is_left_alone_while_packages_are_added(tmp_path: Path) 
     assert not (folder / "委託.html").exists()
     assert not (folder / "data" / "ex1data1.csv").exists()
     assert calls[0][1] == "add"
+    assert "高麗菜猜價_入門.ipynb、高麗菜猜價_進階.ipynb" in result.message
+    assert "data/ex1data1.csv" in result.message
+    assert "改成別的名字，再裝一次" in result.message
+
+
+def test_second_install_of_a_complete_folder_does_not_ask_to_rename(tmp_path: Path) -> None:
+    source = _source(tmp_path)
+    materialize(tmp_path, source_dir=source, run_uv=_runner([]))
+    again = materialize(tmp_path, source_dir=source, run_uv=_runner([]))
+    assert again.status == "skipped"
+    assert "少了" not in again.message
+
+
+def test_shipped_files_and_messages_use_only_names_that_exist(tmp_path: Path) -> None:
+    source = default_source_dir()
+    shipped = {*ROOT_FILES, *DATA_FILES, "交件檔.json"}
+    message = materialize(tmp_path, source_dir=source, run_uv=_runner([])).message
+    texts = {name: (source / name).read_text(encoding="utf-8") for name in ROOT_FILES} | {"安裝訊息": message}
+    for name, text in texts.items():
+        mentioned = set(re.findall(r"[\w.]+\.(?:ipynb|html|json|csv)\b", text))
+        assert mentioned <= shipped, f"{name} 寫了不存在的檔名"
+        assert "菜市場入門" not in text
+    for name in (NOTEBOOK, "高麗菜猜價_入門.ipynb", "高麗菜猜價_進階.ipynb", "委託.html"):
+        assert name in message
 
 
 def test_incomplete_write_removes_the_folder(tmp_path: Path) -> None:

@@ -197,6 +197,7 @@
 <style>
   @media (min-width: 721px) { .steps { grid-template-columns: repeat(3, 1fr); } }
   .rule a { color: inherit; }
+  .beginner { margin: 0; padding-left: 1.6em; }
 </style>
 </head>
 <body>
@@ -213,8 +214,8 @@
     </svg>
     <div>
       <p class="eyebrow">線性回歸 ・ 實驗本做完後的案子</p>
-      <h1>下一個交易日<br>高麗菜一公斤多少錢</h1>
-      <p>台北第二果菜批發市場（台北二市場）幾乎每天都有高麗菜批發交易。想像今天剛收市，你手上有到今天為止的價格和交易量。請猜下一個交易日，初秋高麗菜的平均批發價。初秋是高麗菜的一個品種。</p>
+      <h1>菜市場老闆的委託<br>高麗菜下次賣多少錢</h1>
+      <p>「唉，又賠錢了！昨天我以為高麗菜會漲，進了一大堆，結果價錢大跌。前天我怕會跌，不敢多進，結果反而大漲，少賺好多。幫我猜猜看，下次開市高麗菜一公斤會賣多少錢？猜得準，我就不會再進錯貨了！」</p>
     </div>
   </section>
 
@@ -223,7 +224,7 @@
       <span>要猜出</span>
       <span class="pill">下一個交易日的平均批發價</span>
       <span class="arrow">←</span>
-      <span>用今天的價格，加上你自己創造的欄位</span>
+      <span>用到今天為止的價格和交易量</span>
     </div>
     <div class="facts">
       <div class="fact"><b>871 天</b><span>2024-01-02 到 2026-12-31</span></div>
@@ -234,7 +235,7 @@
 
   <section class="card">
     <h2><span class="no">1</span>認識欄位</h2>
-    <p class="intro">一列是一個交易日。市場休市的日子沒有資料，所以下一個交易日不一定是明天。</p>
+    <p class="intro">這是台北第二果菜批發市場（台北二市場）的初秋高麗菜，初秋是高麗菜的一個品種。一列是一個交易日。市場休市的日子沒有資料，所以下一個交易日不一定是明天。</p>
     <div class="cols">
       <div class="col">
         <div class="name">日期</div>
@@ -253,10 +254,9 @@
         <p>當天初秋高麗菜的平均價格。到今天為止的可以拿來用，下一個交易日的要猜。</p>
       </div>
     </div>
-    <p class="rule"><strong>創造欄位：</strong>一天的數字不只能直接用，還可以跟前幾天一起算出新的欄位，例如近 5 日平均。想想菜價漲跌的原因，做一個你自己的欄位。</p>
-    <p class="rule"><strong>要贏過誰：</strong>最簡單的猜法是「跟今天一樣」，這叫基準。看每次猜的和實際差幾元，平均起來就是平均差，越小越好。模型的平均差比基準小，才算學到東西。</p>
-    <p class="rule"><strong>留一部分當測試：</strong>最後 20% 的日子當測試資料，不要拿來訓練，也不要打亂。猜未來時，本來就只能用以前的資料。</p>
-    <p class="rule"><strong>考題：</strong><code>data/cabbage_quiz.json</code> 有 20 題，是別的年份的夏天和秋天。每題給連續 10 個交易日，最後一天是今天，沒有寫日期，也沒有答案。交到島上才知道成績。</p>
+    <p class="rule"><strong>要贏過誰：</strong>老闆的老方法。今天賣多少，就猜下次也賣多少。看每次猜的和實際差幾元，平均起來就是平均差，越小越好。你的平均差比老闆的老方法小，才算幫上忙。</p>
+    <p class="rule"><strong>留一部分當測試：</strong>最後 20% 的日子當測試資料，不拿來訓練，也不打亂。猜未來時，本來就只能用以前的資料。</p>
+    <p class="rule"><strong>考題：</strong><code>data/cabbage_quiz.json</code> 有 20 題，是別的年份的夏天和秋天。每題給連續 10 個交易日，最後一天是今天，沒有寫日期，也沒有答案。交到島上才知道成績。練習和考題用的日子不同，平均差可能不同。</p>
     <p class="rule"><strong>真正的下一個交易日：</strong>另外猜一題還沒發生的。等價格公布，才知道誰猜得準。</p>
     <p class="rule"><strong>資料來源：</strong>農業部「<a href="https://data.gov.tw/dataset/8066">農產品交易行情</a>」，採用<a href="https://data.gov.tw/license">政府資料開放授權條款－第 1 版</a>。</p>
   </section>
@@ -283,32 +283,47 @@
   </section>
 
   <section class="card">
-    <h2><span class="no">3</span>怎麼做</h2>
-    <div class="steps">
-      <div class="step"><span class="k">第 1 格 ・ 請 AI 寫</span><b>資料</b><p>讀進資料，畫出價格的走勢，算出基準的平均差。</p></div>
-      <div class="step"><span class="k">第 2 格 ・ 請 AI 寫</span><b>創造欄位</b><p>寫一個函式，從連續 10 個交易日算出今天的欄位。</p></div>
-      <div class="step"><span class="k">第 3 格 ・ 請 AI 寫</span><b>訓練和比較</b><p>至少比較兩組欄位，看哪一組的平均差小，有沒有贏過基準。</p></div>
-      <div class="step"><span class="k">第 4 格 ・ 請 AI 寫</span><b>考題和下一個交易日</b><p>用選好的模型，算出 20 題和下一個交易日的預測。</p></div>
-      <div class="step me"><span class="k">第 5 格 ・ 只有你寫</span><b>你的判斷</b><p>用自己的話寫結論，不要請 AI 寫。</p></div>
-      <div class="step"><span class="k">最後一節 ・ 已經寫好</span><b>交件</b><p>跑一次，產生 <code>交件檔.json</code>，拿到島上交。</p></div>
-    </div>
-    <p class="rule">在 <code>高麗菜猜價.ipynb</code> 裡完成。一次請 AI 寫一格，跑過、看懂，再進行下一格。程式用這個專案已經裝上的 numpy、matplotlib、scikit-learn。</p>
+    <h2><span class="no">3</span>入門班怎麼做</h2>
+    <p class="intro">打開 <code>高麗菜猜價_入門.ipynb</code>。只用按鈕、勾選框和輸入框，不用寫程式，也不用創造欄位。</p>
+    <ol class="beginner">
+      <li>按「全部執行（Run All）」。</li>
+      <li>看以前的菜價，先猜一猜。</li>
+      <li>選資料和訓練次數，按「訓練」。至少試兩種不同的設定。</li>
+      <li>比一比平均差，看有沒有贏過老闆的老方法。</li>
+      <li>選一次來交，寫下你的發現。</li>
+      <li>按「產生交件檔」，把 <code>交件檔.json</code> 拿到島上交。</li>
+    </ol>
   </section>
 
   <section class="card">
-    <h2><span class="no">4</span>做完要有</h2>
+    <h2><span class="no">4</span>進階班怎麼做</h2>
+    <p class="intro"><strong>創造欄位：</strong>一天的數字不只能直接用，還可以跟前幾天一起算出新的欄位，例如近 5 日平均。想想菜價漲跌的原因，做一個你自己的欄位。</p>
+    <div class="steps">
+      <div class="step"><span class="k">第 1 格 ・ 請 AI 寫</span><b>資料</b><p>讀進資料，畫出價格的走勢，算出老闆的老方法平均差幾元。</p></div>
+      <div class="step me"><span class="k">第 2 格 ・ 只有你寫</span><b>先寫假設</b><p>什麼會讓菜價漲跌？先寫下你的想法，再訓練。</p></div>
+      <div class="step"><span class="k">第 3 格 ・ 請 AI 寫</span><b>創造欄位</b><p>寫一個函式，從連續 10 個交易日算出今天的欄位。</p></div>
+      <div class="step"><span class="k">第 4 格 ・ 請 AI 寫</span><b>訓練和比較</b><p>至少比較兩組欄位，每一組都看訓練和測試的平均差，有沒有贏過老闆的老方法。</p></div>
+      <div class="step"><span class="k">第 5 格 ・ 請 AI 寫</span><b>考題和下一個交易日</b><p>用選好的模型，算出 20 題和下一個交易日的預測。</p></div>
+      <div class="step me"><span class="k">第 6 格 ・ 只有你寫</span><b>你的判斷</b><p>寫下選擇的理由，和這次預測可不可信。不要請 AI 寫。</p></div>
+      <div class="step"><span class="k">最後一節 ・ 已經寫好</span><b>交件</b><p>跑一次，產生 <code>交件檔.json</code>，拿到島上交。</p></div>
+    </div>
+    <p class="rule">在 <code>高麗菜猜價_進階.ipynb</code> 裡完成。一次請 AI 寫一格，跑過、看懂，再進行下一格。程式用這個專案已經裝上的 numpy、matplotlib、scikit-learn。</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">5</span>進階班做完要有</h2>
     <ul class="checklist">
-      <li><label><input type="checkbox"><span>一張價格走勢圖，和基準的平均差</span></label></li>
+      <li><label><input type="checkbox"><span>一張價格走勢圖，和老闆的老方法的平均差</span></label></li>
+      <li><label><input type="checkbox"><span>訓練以前寫的假設</span></label></li>
       <li><label><input type="checkbox"><span>今天價格，加上至少一個你自己創造的欄位</span></label></li>
-      <li><label><input type="checkbox"><span>至少兩組欄位的比較，每一組的平均差</span></label></li>
-      <li><label><input type="checkbox"><span>選了哪一組欄位，為什麼；有沒有縮放</span></label></li>
+      <li><label><input type="checkbox"><span>至少兩組欄位的比較，每一組的訓練和測試平均差</span></label></li>
       <li><label><input type="checkbox"><span>20 題考題和下一個交易日的預測</span></label></li>
-      <li><label><input type="checkbox"><span>你自己的判斷：有沒有贏過「猜跟今天一樣」，為什麼</span></label></li>
+      <li><label><input type="checkbox"><span>你自己的判斷：為什麼選這一組，有沒有贏過老闆的老方法，這次預測可不可信</span></label></li>
       <li><label><input type="checkbox"><span><code>交件檔.json</code></span></label></li>
     </ul>
   </section>
 
-  <p class="foot">讀完後，打開同資料夾的 <code>高麗菜猜價.ipynb</code> 開始做。</p>
+  <p class="foot">讀完後，打開同資料夾的 自己班別的那一本 開始做。</p>
 </main>
 <!-- 下面是 data/taipei2_cabbage.csv 的完整內容。資料檔改了，這裡也要重新貼上（測試會檢查兩邊一致）。 -->
 <script id="csv" type="text/plain">

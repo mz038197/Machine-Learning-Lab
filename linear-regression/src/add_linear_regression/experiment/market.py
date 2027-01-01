@@ -1,13 +1,19 @@
-"""菜市場入門的畫面和計算。入門本會用到這兩個，每格只要一行：
+"""共同實驗和入門班委託本的畫面、計算。已經寫好，不用改。
 
-    from market import 拉線挑戰, 高麗菜猜價
+《線性回歸.ipynb》的共同實驗：
 
-已經寫好，不用改。
+    from market import 來客數和獲利, 拉線挑戰, 誤差抵消, 學習率實驗, 加上收入
+
+《高麗菜猜價_入門.ipynb》：
+
+    from market import 高麗菜猜價
 """
 import asyncio
 import contextlib
 import html
 import io
+import itertools
+from datetime import date
 from pathlib import Path
 
 import ipywidgets as W
@@ -19,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 ME, AI = "#1565c0", "#e65100"
 
 
-# ---- 兩節共用 ----
+# ---- 共用 ----
 
 def _train(X, y, rounds, alpha=0.1):
     """梯度下降，從 0 開始。每訓練一次交出一組 (w, b)。X 要先縮放。"""
@@ -40,110 +46,171 @@ def _card(html):
     return f'<div style="background:#fff;color:#333;padding:4px 10px;border-radius:6px;line-height:1.6">{html}</div>'
 
 
+def _rows(head, rows):
+    """表格。每一列是一串字，最後一欄用粗體。"""
+    cell = "padding:2px 12px;text-align:left;border-bottom:1px solid #e6e6e6"
+    top = "".join(f'<th style="{cell}">{t}</th>' for t in head)
+    body = "".join(
+        "<tr>" + "".join(f'<td style="{cell}">{t}</td>' for t in row[:-1]) + f'<td style="{cell}"><b>{row[-1]}</b></td></tr>'
+        for row in rows
+    )
+    return f'<table style="border-collapse:collapse;color:#333;background:#fff"><tr>{top}</tr>{body}</table>'
+
+
 def _show(widget, visible):
     widget.layout.display = "" if visible else "none"
 
 
-def _guess(question, answers, then):
-    """先猜：按一個答案，才出現後面的 then。"""
+def _guess(question, answers, then, memory=None):
+    """先猜：按一個答案，才出現後面的 then。memory 記得猜過什麼，同一格再跑一次就不用重猜。"""
+    memory = {} if memory is None else memory
     buttons = [W.Button(description=text) for text in answers]
 
-    def chosen(button):
+    def draw():
         for b in buttons:
-            b.button_style = "info" if b is button else ""
-        _show(then, True)
+            b.button_style = "info" if b.description == memory.get("guess") else ""
+        _show(then, "guess" in memory)
+
+    def chosen(button):
+        memory["guess"] = button.description
+        draw()
 
     for b in buttons:
         b.on_click(chosen)
-    _show(then, False)
+    draw()
     return W.VBox([W.HTML(f"<b>先猜：{question}</b>"), W.HBox(buttons), then])
 
 
-def _finding():
-    return W.Text(placeholder="我發現……", layout=W.Layout(width="520px"))
+def _finding(value=""):
+    return W.Text(value=value, placeholder="我發現……", layout=W.Layout(width="520px"))
 
 
 def _ask_ai(question):
     return W.HTML(f"<small>想知道更多，可以問 AI：「{question}」</small>")
 
 
-# ---- 第一節：拉線挑戰 ----
+class _Plot:
+    """一張圖：座標軸先畫好，再把點和線放進 svg()。超出範圍的線會切掉。"""
 
-# 圖的範圍：來客數 0 到 24 萬人，獲利 -5 到 27 萬元
-WIDTH, HEIGHT, LEFT, TOP, RIGHT, BOTTOM = 640, 380, 48, 14, 626, 334
-X0, X1, Y0, Y1 = 0, 24, -5, 27
+    LEFT, TOP, RIGHT, BOTTOM = 48, 14, 14, 46
+    _ids = itertools.count()
+
+    def __init__(self, x, y, xticks, yticks, xlabel, ylabel, width=640, height=380):
+        self.x, self.y, self.width, self.height = x, y, width, height
+        self.right, self.bottom = width - self.RIGHT, height - self.BOTTOM
+        self.clip = f"market-plot-{next(self._ids)}"  # 同一本的圖在同一頁，名字不能重複
+        parts = [f'<rect width="{width}" height="{height}" rx="8" fill="#fff"/>']
+        for value in yticks:
+            color = "#999" if value == 0 else "#e6e6e6"
+            parts.append(f'<path d="M{self.LEFT} {self.py(value):.1f}H{self.right}" stroke="{color}"/>')
+            parts.append(f'<text x="{self.LEFT - 8}" y="{self.py(value) + 4:.1f}" text-anchor="end">{value}</text>')
+        for value, text in xticks:
+            parts.append(f'<text x="{self.px(value):.1f}" y="{self.bottom + 18}" text-anchor="middle">{text}</text>')
+        parts.append(f'<text x="{(self.LEFT + self.right) / 2}" y="{height - 8}" text-anchor="middle">{xlabel}</text>')
+        parts.append(f'<text x="{self.LEFT + 6}" y="{self.TOP + 12}">{ylabel}</text>')
+        self.axes = "".join(parts)
+
+    def px(self, x):
+        return self.LEFT + (x - self.x[0]) / (self.x[1] - self.x[0]) * (self.width - self.RIGHT - self.LEFT)
+
+    def py(self, y):
+        return self.bottom - (y - self.y[0]) / (self.y[1] - self.y[0]) * (self.bottom - self.TOP)
+
+    def dots(self, xs, ys):
+        return "".join(f'<circle cx="{self.px(x):.1f}" cy="{self.py(y):.1f}" r="4" fill="#78909c" fill-opacity=".6"/>'
+                       for x, y in zip(xs, ys))
+
+    def line(self, w, b, color, width=4, dash=""):
+        (x0, x1) = self.x
+        return (f'<line x1="{self.px(x0):.1f}" y1="{self.py(w * x0 + b):.1f}" x2="{self.px(x1):.1f}" y2="{self.py(w * x1 + b):.1f}" '
+                f'stroke="{color}" stroke-width="{width}" stroke-dasharray="{dash}" clip-path="url(#{self.clip})"/>')
+
+    def curve(self, xs, ys, color, width=3):
+        points = " ".join(f"{self.px(x):.1f},{self.py(y):.1f}" for x, y in zip(xs, ys))
+        return f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="{width}" clip-path="url(#{self.clip})"/>'
+
+    def svg(self, *parts):
+        return (f'<svg viewBox="0 0 {self.width} {self.height}" style="width:100%;max-width:{self.width}px;display:block" '
+                f'font-size="13" fill="#444" font-family="sans-serif">'
+                f'<clipPath id="{self.clip}"><rect x="{self.LEFT}" y="{self.TOP}" width="{self.right - self.LEFT}" '
+                f'height="{self.bottom - self.TOP}"/></clipPath>{self.axes}{"".join(parts)}</svg>')
 
 
-def _px(x):
-    return LEFT + (x - X0) / (X1 - X0) * (RIGHT - LEFT)
+# ---- 共同實驗 ----
+
+def _load(name):
+    return np.loadtxt(HERE / "data" / name, delimiter=",", skiprows=1, encoding="utf-8")
 
 
-def _py(y):
-    return BOTTOM - (y - Y0) / (Y1 - Y0) * (BOTTOM - TOP)
+class _Stalls:
+    """每個市場的來客數（萬人）和攤位獲利（萬元），加上畫好點的圖。"""
+
+    def __init__(self, **size):
+        self.visitors, self.profit = _load("ex1data1.csv").T
+        self.mean, self.std = self.visitors.mean(), self.visitors.std()
+        self.plot = _Plot((0, 24), (-5, 27), [(x, x) for x in range(0, 25, 4)], range(-5, 26, 5), "來客數（萬人）", "獲利（萬元）", **size)
+        self.dots = self.plot.dots(self.visitors, self.profit)
+
+    def chart(self, *lines):
+        """lines 是 ((w, b), 顏色)。"""
+        return self.plot.svg(self.dots, *(self.plot.line(*line, color) for line, color in lines))
+
+    def gap(self, line):
+        return _gap(line[0] * self.visitors + line[1], self.profit)
+
+    def squared(self, line):
+        return float(np.mean((line[0] * self.visitors + line[1] - self.profit) ** 2))
+
+    def train(self, rounds, alpha=0.1):
+        """每訓練一次交出一條線，換算回沒有縮放的來客數。"""
+        scaled = ((self.visitors - self.mean) / self.std).reshape(-1, 1)
+        for w, b in _train(scaled, self.profit, rounds, alpha):
+            yield w[0] / self.std, b - w[0] * self.mean / self.std
 
 
-def _background(visitors, profit):
-    parts = [f'<rect width="{WIDTH}" height="{HEIGHT}" rx="8" fill="#fff"/>']
-    for y in range(-5, 26, 5):
-        color = "#999" if y == 0 else "#e6e6e6"
-        parts.append(f'<path d="M{LEFT} {_py(y):.1f}H{RIGHT}" stroke="{color}"/>')
-        parts.append(f'<text x="{LEFT - 8}" y="{_py(y) + 4:.1f}" text-anchor="end">{y}</text>')
-    for x in range(0, 25, 4):
-        parts.append(f'<text x="{_px(x):.1f}" y="{BOTTOM + 18}" text-anchor="middle">{x}</text>')
-    parts.append(f'<text x="{(LEFT + RIGHT) / 2}" y="{HEIGHT - 8}" text-anchor="middle">來客數（萬人）</text>')
-    parts.append(f'<text x="{LEFT + 6}" y="{TOP + 12}">獲利（萬元）</text>')
-    parts += [f'<circle cx="{_px(x):.1f}" cy="{_py(y):.1f}" r="4" fill="#78909c" fill-opacity=".6"/>'
-              for x, y in zip(visitors, profit)]
-    return "".join(parts)
-
-
-def _line(line, color):
-    w, b = line
-    return (f'<line x1="{_px(X0)}" y1="{_py(w * X0 + b):.1f}" x2="{_px(X1)}" y2="{_py(w * X1 + b):.1f}" '
-            f'stroke="{color}" stroke-width="4" clip-path="url(#plot)"/>')
-
-
-def _svg(background, me, ai):
-    lines = _line(me, ME) + (_line(ai, AI) if ai else "")
-    return (f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" style="width:100%;max-width:{WIDTH}px;display:block" '
-            f'font-size="13" fill="#444" font-family="sans-serif">'
-            f'<clipPath id="plot"><rect x="{LEFT}" y="{TOP}" width="{RIGHT - LEFT}" height="{BOTTOM - TOP}"/></clipPath>'
-            f'{background}{lines}</svg>')
+def 來客數和獲利():
+    stalls = _Stalls()
+    after = W.VBox([
+        W.HTML(stalls.chart()),
+        W.HTML(_card(f"一個點是一個市場的攤位，一共 {len(stalls.visitors)} 個。獲利在 0 以下是虧錢。跟你猜的一樣嗎？")),
+        W.HTML("<b>說出發現</b>"), _finding(),
+    ])
+    return _guess("來客數變多，攤位的獲利會？", ("變多", "變少", "差不多"), after)
 
 
 def 拉線挑戰():
-    visitors, profit = np.loadtxt(HERE / "data" / "ex1data1.csv", delimiter=",", skiprows=1, encoding="utf-8").T
-    mean, std = visitors.mean(), visitors.std()
-    background = _background(visitors, profit)
+    stalls = _Stalls()
     state = {"ai": None, "rounds": 0, "running": False}
 
     wide = W.Layout(width="420px")
-    slope = W.FloatSlider(value=0, min=-1, max=2, step=0.05, description="斜度", layout=wide)
-    height = W.FloatSlider(value=5, min=-10, max=10, step=0.5, description="高低", layout=wide)
+    slope = W.FloatSlider(value=0, min=-1, max=2, step=0.05, description="斜率", layout=wide)
+    height = W.FloatSlider(value=5, min=-10, max=10, step=0.5, description="截距", layout=wide)
     chart, score, result = W.HTML(), W.HTML(), W.HTML()
     button = W.Button(description="讓 AI 來", button_style="warning", disabled=True)
     after = W.VBox([W.HTML("<b>說出發現</b>"), _finding(), _ask_ai("AI 是怎麼一步一步找到這條線的？")])
 
-    def gap(line):
-        return _gap(line[0] * visitors + line[1], profit)
-
     def draw():
         me, ai = (slope.value, height.value), state["ai"]
-        chart.value = _svg(background, me, ai)
-        text = f'<b style="color:{ME}">你的平均差 {gap(me):.2f} 萬元</b>'
+        chart.value = stalls.chart((me, ME), *([(ai, AI)] if ai else []))
+        text = f'<b style="color:{ME}">你的平均差 {stalls.gap(me):.2f} 萬元</b>'
         if ai:
-            text += f'　<b style="color:{AI}">AI 的平均差 {gap(ai):.2f} 萬元（訓練 {state["rounds"]} 次）</b>'
+            text += f'　<b style="color:{AI}">AI 的平均差 {stalls.gap(ai):.2f} 萬元（訓練 {state["rounds"]} 次）</b>'
         else:
             text += "　越小越準"
         score.value = _card(text)
         done = ai is not None and not state["running"]
-        result.value = f"<h3 style='margin:4px 0'>{verdict(gap(me), gap(ai))}</h3>" if done else ""
+        result.value = verdict(stalls.gap(me), stalls.gap(ai)) if done else ""
         _show(after, done)
 
     def verdict(me, ai):
         # 滑桿一格一格動，最好的一條線四捨五入後剛好和 AI 一樣，不會更準。
         behind = round(me, 2) - round(ai, 2)
-        return f"AI 比較準，差 {behind:.2f} 萬元。" if behind > 0 else "你和 AI 一樣準！"
+        title = f"AI 比較準，差 {behind:.2f} 萬元。再拉拉看，能不能追到平手？" if behind > 0 else "平手！你和 AI 一樣準。"
+        return f"<h3 style='margin:4px 0'>{title}</h3>" + _card(
+            "怎麼算輸贏：平均差四捨五入到小數 2 位，小的贏，一樣就是平手。"
+            "0.01 萬元只有 100 元，更小的差別看不出誰比較準。"
+            "AI 練完時，已經找到幾乎最好的線。滑桿是一格一格動的，最好也只能追到平手。"
+        )
 
     def moved(_):
         button.disabled = state["running"]
@@ -151,9 +218,8 @@ def 拉線挑戰():
 
     async def train():
         state["running"], button.disabled = True, True
-        scaled = ((visitors - mean) / std).reshape(-1, 1)
-        for rounds, (w, b) in enumerate(_train(scaled, profit, 100), start=1):
-            state["ai"], state["rounds"] = (w[0] / std, b - w[0] * mean / std), rounds
+        for rounds, line in enumerate(stalls.train(100), start=1):
+            state["ai"], state["rounds"] = line, rounds
             draw()
             await asyncio.sleep(0.02)
         state["running"], button.disabled = False, False
@@ -168,8 +234,110 @@ def 拉線挑戰():
     button.on_click(start)
     draw()
     play = W.VBox([W.HTML("<b>拉兩個滑桿，讓藍線靠近這些點</b>"), slope, height, chart, score, button, result, after])
-    return _guess("來客數變多，攤位的獲利會？", ("變多", "變少", "差不多"), play)
-# ---- 第二節：高麗菜猜價 ----
+    return _guess("你拉的線，會比 AI 訓練出來的線準嗎？", ("我比較準", "一樣準", "AI 比較準"), play)
+
+
+def 誤差抵消():
+    answers = np.array([4, 6, 8])
+    lines = {"甲": np.array([8, 6, 4]), "乙": np.array([5, 6, 7])}
+
+    def row(name):
+        errors = lines[name] - answers
+        each = "、".join(f"{e:+d}" if e else "0" for e in errors)
+        return (f"{name}線", each, f"{errors.sum()}", f"{np.mean(np.abs(errors)):.2f} 萬元", f"{np.mean(errors ** 2):.2f}")
+
+    table = _rows(("", "三個攤位的誤差（萬元）", "直接相加", "平均差", "平方再平均"), map(row, lines))
+    after = W.VBox([
+        W.HTML(_card(
+            f"{table}"
+            "<b>直接相加：</b>猜太多的和猜太少的互相抵消，兩條線都是 0，看不出乙線比較準。<br>"
+            "<b>平均差：</b>先拿掉正負號，再平均。單位還是萬元，給人看最清楚。畫面上比輸贏都用它。<br>"
+            "<b>平方再平均：</b>也不會抵消，而且差越多，算得越重。AI 訓練時，就是一步一步把它變小。"
+        )),
+        W.HTML("<b>說出發現</b>"), _finding(), _ask_ai("訓練的時候，為什麼用平方誤差，不直接用平均差？"),
+    ])
+    return _guess("甲線猜三個攤位的獲利，誤差是 +4、0、-4 萬元，加起來是 0。甲線很準嗎？", ("很準", "不準"), after)
+
+
+# 按鈕、學習率、走完以後的說明
+STEPS = {
+    "太小": (0.01, "走完 30 步，離最好的線還很遠。步伐太小，要走非常多步才會到。"),
+    "適當": (0.3, "很快就靠近最好的線，後面幾乎不動了。這叫收斂。"),
+    "來回跳": (1.95, "線在兩邊跳來跳去，30 步還停不下來。每一步都跨過頭，這叫震盪。"),
+    "爆掉": (2.2, "每一步都跨過頭，而且越跨越遠。誤差越來越大，再走下去也不會變好。"),
+}
+STEP_ROUNDS = 30
+
+
+def 學習率實驗():
+    size = {"width": 420, "height": 300}  # 兩張圖並排，才能同時看
+    stalls = _Stalls(**size)
+    curve = _Plot((0, STEP_ROUNDS), (0, 150), [(x, x) for x in range(0, STEP_ROUNDS + 1, 5)], range(0, 151, 50),
+                  "第幾步", "平方誤差（每個誤差平方，再平均）", **size)
+    state = {}
+    buttons = [W.Button(description=name) for name in STEPS]
+    line_chart, curve_chart, score, result = W.HTML(), W.HTML(), W.HTML(), W.HTML()
+    after = W.VBox([W.HTML("<b>說出發現</b>"), _finding(), _ask_ai("學習率要怎麼選？")])
+
+    def draw(lines):
+        line_chart.value = stalls.chart((lines[-1], AI))
+        curve_chart.value = curve.svg(curve.curve(range(len(lines)), [stalls.squared(line) for line in lines], AI))
+
+    async def walk(name):
+        alpha, told = STEPS[name]
+        for b in buttons:
+            b.disabled, b.button_style = True, "info" if b.description == name else ""
+        result.value = ""
+        lines = [(0.0, 0.0)]
+        for line in stalls.train(STEP_ROUNDS, alpha):
+            lines.append(line)
+            draw(lines)
+            score.value = _card(f"<b>{name}</b>：學習率 {alpha}，第 {len(lines) - 1} 步，平均差 {stalls.gap(line):,.2f} 萬元")
+            await asyncio.sleep(0.1)
+        result.value = _card(told)
+        for b in buttons:
+            b.disabled = False
+        _show(after, True)
+
+    def start(button):
+        # 留住 task，不然可能跑到一半被回收
+        state["task"] = asyncio.ensure_future(walk(button.description))
+
+    for b in buttons:
+        b.on_click(start)
+    draw([(0.0, 0.0)])
+    _show(after, False)
+    play = W.VBox([W.HTML(f"<b>四種步伐都按按看，每次從頭走 {STEP_ROUNDS} 步</b>"), W.HBox(buttons),
+                   score, result,
+                   W.HBox([line_chart, curve_chart], layout=W.Layout(flex_flow="row wrap")), after])
+    return _guess("訓練時每一步跨得越大，學得越好嗎？", ("越大越好", "越小越好", "剛剛好最好"), play)
+
+
+def 加上收入():
+    table = _load("ex1data2.csv")
+    X, profit = table[:, :2], table[:, 2]
+    scaled = (X - X.mean(axis=0)) / X.std(axis=0)
+    rows, charts = [], []
+    for name, columns in (("只用來客數", [0]), ("來客數＋收入", [0, 1])):
+        for w, b in _train(scaled[:, columns], profit, 1000):
+            pass
+        predictions = scaled[:, columns] @ w + b
+        rows.append((name, f"{_gap(predictions, profit):.2f} 萬元"))
+        plot = _Plot((0, 32), (0, 32), [(v, v) for v in range(0, 31, 10)], range(0, 31, 10), "真正的獲利（萬元）", f"{name}：猜的獲利", 310, 310)
+        charts.append(W.HTML(plot.svg(plot.line(1, 0, "#999", 2, "6 5"), plot.dots(profit, predictions))))
+    after = W.VBox([
+        W.HBox(charts, layout=W.Layout(flex_flow="row wrap")),
+        W.HTML(_card(
+            _rows(("用的資料", "平均差"), rows)
+            + "點越靠近虛線，猜得越準。兩次用同一批市場、同樣的訓練次數，才能比。<br>"
+            f"這裡的 {len(profit)} 個市場和前面不是同一批，不要拿來跟拉線挑戰的平均差比。"
+        )),
+        W.HTML("<b>說出發現</b>"), _finding(), _ask_ai("多用一種資料，一定會比較準嗎？"),
+    ])
+    return _guess("除了來客數，再告訴 AI 附近居民的收入，會猜得更準嗎？", ("更準", "差不多", "更不準"), after)
+
+
+# ---- 高麗菜猜價（入門班的委託本） ----
 
 # 每種資料怎麼從 10 個交易日算出來。一列是月份、價格、交易量，最後一列是今天。
 FEATURES = {
@@ -231,22 +399,29 @@ def _hand_in(tried, chosen, note):
 
 
 def _table(market, tried):
-    cell = "padding:2px 12px;text-align:left;border-bottom:1px solid #e6e6e6"
-    rows = [("", "猜跟今天一樣", "", market.baseline)]
-    rows += [(f"第 {i} 次", "、".join(m.names), m.rounds, m.error) for i, m in enumerate(tried, start=1)]
-    head = "".join(f'<th style="{cell}">{t}</th>' for t in ("", "用的資料", "訓練次數", "平均差（元/公斤）"))
-    body = "".join(
-        f'<tr><td style="{cell}">{a}</td><td style="{cell}">{b}</td><td style="{cell}">{c}</td>'
-        f'<td style="{cell}"><b>{d:.2f}</b></td></tr>'
-        for a, b, c, d in rows
-    )
-    return _card(f'<table style="border-collapse:collapse;color:#333;background:#fff"><tr>{head}</tr>{body}</table>平均差越小越準')
+    rows = [("", "老闆的老方法：今天賣多少，就猜下次也賣多少", "", f"{market.baseline:.2f}")]
+    rows += [(f"第 {i} 次", "、".join(m.names), m.rounds, f"{m.error:.2f}") for i, m in enumerate(tried, start=1)]
+    return _card(_rows(("", "用的資料", "訓練次數", "平均差（元/公斤）"), rows) + "平均差越小越準")
+
+
+def _price_chart():
+    rows = [(date.fromisoformat(row[0]), row[2]) for row in read_rows()]
+    days = [day.toordinal() for day, _ in rows]
+    years = [(date(year, 1, 1).toordinal(), f"{year} 年") for year in range(rows[0][0].year + 1, rows[-1][0].year + 1)]
+    top = 20 * (int(max(price for _, price in rows)) // 20 + 1)
+    plot = _Plot((days[0], days[-1]), (0, top), [(days[0] + 30, f"{rows[0][0].year} 年"), *years], range(0, top + 1, 20),
+                 "日期", "平均批發價（元/公斤）", height=260)
+    return plot.svg(plot.curve(days, [price for _, price in rows], ME, 1.5))
+
+
+# 學生這次開核心以後做過的事。放在模組裡，同一格再跑一次還在，重開核心才清空。
+_session = {"tried": [], "chosen": None, "finding": "", "handed_in": False, "result": ""}
 
 
 def 高麗菜猜價():
     market = _Market()
-    tried = []
-    state = {"chosen": None, "handed_in": False}
+    session = _session
+    tried = session["tried"]
 
     boxes = [W.Checkbox(value=name == "今天價格", description=name, indent=False,
                         layout=W.Layout(width="130px")) for name in FEATURES]
@@ -255,13 +430,19 @@ def 高麗菜猜價():
     train = W.Button(description="訓練", button_style="warning")
     table = W.HTML()
     choices, choice_hint = W.HBox(layout=W.Layout(flex_flow="row wrap")), W.HTML()
-    finding = _finding()
-    submit = W.Button(description="產生交件檔", button_style="success", disabled=True)
+    clear = W.Button(description="清除紀錄")
+    finding = _finding(session["finding"])
+    submit = W.Button(description="產生交件檔", button_style="success")
     submit_hint, result = W.HTML(), W.HTML()
 
     def draw():
-        chosen = state["chosen"]
+        chosen = session["chosen"]
         table.value = _table(market, tried)
+        while len(choices.children) < len(tried):
+            button = W.Button(description=f"第 {len(choices.children) + 1} 次", layout=W.Layout(width="80px"))
+            button.on_click(choose)
+            choices.children += (button,)
+        choices.children = choices.children[: len(tried)]
         for i, button in enumerate(choices.children):
             button.button_style = "info" if i == chosen else ""
         errors = [round(m.error, 2) for m in tried]
@@ -271,56 +452,71 @@ def 高麗菜猜價():
         missing = "試過兩種不同的設定，才能交件。" if different < 2 else "先選要交哪一次。" if chosen is None else ""
         submit.disabled = bool(missing)
         submit_hint.value = _card(missing) if missing else ""
+        clear.disabled = not tried
+        result.value = session["result"]
 
     def changed():
         """交件檔做好以後又改了選擇或發現，檔案就舊了。"""
-        if state["handed_in"]:
-            state["handed_in"] = False
-            result.value = _card("你改過了，再按一次「產生交件檔」才會更新。")
+        if session["handed_in"]:
+            session["handed_in"] = False
+            session["result"] = _card("你改過了，再按一次「產生交件檔」才會更新。")
+        draw()
 
     def ticked(_):
         train.disabled = not any(box.value for box in boxes)
 
     def choose(button):
-        state["chosen"] = choices.children.index(button)
+        session["chosen"] = choices.children.index(button)
         changed()
-        draw()
 
     def run(_):
         tried.append(market.train([box.description for box in boxes if box.value], rounds.value))
-        button = W.Button(description=f"第 {len(tried)} 次", layout=W.Layout(width="80px"))
-        button.on_click(choose)
-        choices.children += (button,)
         changed()
+
+    def wrote(_):
+        session["finding"] = finding.value
+        changed()
+
+    def forget(_):
+        tried.clear()
+        session["chosen"], session["handed_in"] = None, False
+        lines = ["紀錄清掉了，可以重新試。你寫的發現還在。"]
+        if (HERE / SUBMISSION_NAME).is_file():
+            lines.append(f"資料夾裡的 {SUBMISSION_NAME} 也還在，那是之前產生的。要更新，就選好再按一次「產生交件檔」。")
+        session["result"] = _card("<br>".join(lines))
         draw()
 
     def hand_in(_):
         submit.disabled = True
         result.value = _card("正在產生交件檔……")
         try:
-            done, lines = _hand_in(tried, state["chosen"], finding.value.strip())
+            done, lines = _hand_in(tried, session["chosen"], finding.value.strip())
         except Exception as problem:  # 按鈕裡的錯誤在 VS Code 看不到，一定要寫在畫面上
             done, lines = False, [str(problem)]
             if (HERE / SUBMISSION_NAME).is_file():
                 lines.insert(0, f"資料夾裡的 {SUBMISSION_NAME} 是之前產生的，不是這次的，先不要交。")
         if done and not finding.value.strip():
-            lines = [line for line in lines if "沒有寫判斷" not in line]  # 換成下面這句，入門本叫「發現」
+            lines = [line for line in lines if "沒有寫判斷" not in line]  # 換成下面這句，入門班叫「發現」
             lines.append("提醒：還沒寫發現。寫好再按一次，就會放進交件檔。")
         title = "交件檔做好了，拿到島上交。" if done else "沒有做出交件檔。"
-        result.value = _card("<br>".join([f"<b>{title}</b>", *map(html.escape, lines)]))
-        state["handed_in"] = done
-        submit.disabled = False
+        session["result"] = _card("<br>".join([f"<b>{title}</b>", *map(html.escape, lines)]))
+        session["handed_in"] = done
+        draw()
 
     for box in boxes:
         box.observe(ticked, "value")
-    finding.observe(lambda _: changed(), "value")
+    finding.observe(wrote, "value")
     train.on_click(run)
+    clear.on_click(forget)
     submit.on_click(hand_in)
     draw()
     play = W.VBox([
         W.HTML("<b>選要用的資料和訓練次數，按「訓練」</b>"), W.HBox(boxes, layout=W.Layout(flex_flow="row wrap")), rounds, train,
-        W.HTML("<b>比較：哪一次最準？選一次來交</b>"), table, choices, choice_hint,
+        W.HTML("<b>比較：哪一次最準？選一次來交</b>"), table, choices, choice_hint, clear,
         W.HTML("<b>說出發現</b>"), finding,
         submit, submit_hint, result, _ask_ai("為什麼多用一種資料，不一定比較準？"),
     ])
-    return _guess("訓練過的模型，會比「猜跟今天一樣」準嗎？", ("準很多", "準一點", "不會"), play)
+    return W.VBox([
+        W.HTML("<b>以前的菜價</b>"), W.HTML(_price_chart()),
+        _guess("訓練過的模型，會比老闆的老方法準嗎？老方法是：今天賣多少，就猜下次也賣多少。", ("準很多", "準一點", "不會"), play, session),
+    ])
