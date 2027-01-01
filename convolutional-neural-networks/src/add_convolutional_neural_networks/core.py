@@ -11,6 +11,7 @@ NOTEBOOK_NAME = "卷積神經網路.ipynb"
 ROOT_FILES = (NOTEBOOK_NAME,)
 DATA_FILES = ("mnist_small.npz",)
 PACKAGES = ("numpy", "matplotlib", "tensorflow", "ipykernel")
+PROJECT_NAME = "student-project"
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,10 @@ def default_source_dir() -> Path:
 
 
 def run_uv(args: list[str]) -> None:
-    completed = subprocess.run(args, check=False, capture_output=True, text=True)
+    # uv 一律輸出 UTF-8。照 Windows 的預設編碼讀，遇到中文路徑會出錯。
+    completed = subprocess.run(
+        args, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
         raise RuntimeError(detail or f"指令結束碼 {completed.returncode}")
@@ -66,6 +70,9 @@ def _install_dependencies(root: Path, run_uv: Callable[[list[str]], None]) -> No
             [
                 "uv",
                 "init",
+                # uv 預設拿資料夾名稱當專案名稱，中文名稱會失敗，所以固定一個。
+                "--name",
+                PROJECT_NAME,
                 "--bare",
                 "--vcs",
                 "none",

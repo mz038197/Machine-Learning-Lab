@@ -1,6 +1,9 @@
+import sys
 from pathlib import Path
 
-from add_sequence_models.core import default_source_dir, materialize
+import pytest
+
+from add_sequence_models.core import default_source_dir, materialize, run_uv
 
 NOTEBOOK = "序列模型.ipynb"
 PACKAGES = ["numpy", "matplotlib", "tensorflow", "ipykernel"]
@@ -46,6 +49,8 @@ def test_inits_uv_project_when_pyproject_is_missing(tmp_path: Path) -> None:
     assert calls[0] == [
         "uv",
         "init",
+        "--name",
+        "student-project",
         "--bare",
         "--vcs",
         "none",
@@ -131,3 +136,9 @@ def test_does_not_touch_other_experiment_folders(tmp_path: Path) -> None:
 
 def test_packaged_source_has_the_notebook() -> None:
     assert (default_source_dir() / NOTEBOOK).is_file()
+
+
+def test_uv_output_is_read_as_utf8() -> None:
+    script = "import sys; sys.stderr.buffer.write('找不到 D:/小菜園'.encode('utf-8')); sys.exit(1)"
+    with pytest.raises(RuntimeError, match="找不到 D:/小菜園"):
+        run_uv([sys.executable, "-c", script])
