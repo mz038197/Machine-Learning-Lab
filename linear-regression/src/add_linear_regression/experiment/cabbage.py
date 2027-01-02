@@ -243,22 +243,58 @@ def _feature(i, value):
 
 
 def _too_short(make_features, history, values):
-    """哪幾個欄位想翻到資料的開頭以前。price[-600:] 在只有 500 天時不會出錯，只會悄悄少算，所以要另外查。
+    """哪幾個欄位要翻到資料的開頭以前。不知道是哪一個時回傳 [None]，沒有就回傳 []。
 
-    在開頭以前接上假的菜價再算。接了會變、接更多就不再變，表示它要翻的天數固定，而且原本的歷史不夠。
-    接更多還是一直變的，例如「到今天為止的平均」，本來就是有多少用多少，不算不夠長。
+    price[-600:] 在只有 500 天時不會出錯，只會悄悄少算，所以要看程式有沒有去拿開頭以前的資料。
+    「到今天為止的平均」這種有多少用多少的欄位，不會去拿，所以不算。
     """
+    asked = []
+    _try(make_features, {name: _Watched.watch(values, asked) for name, values in history.items()})
+    if not asked:
+        return []
+    if values is None:
+        return [None]
+    if len(values) == 2:  # 第一個是今天價格，只剩一個可能
+        return [1]
+    # 有好幾個欄位時，在開頭以前接上假的菜價再算。接了會變、接更多就不再變的，就是翻太多天的那一個。
     found = set()
     for sign in (1, -1):  # 假的菜價很高和很低各試一次，最高價和最低價才都查得到
         padded, more = (_try(make_features, _with_fake_past(history, days, sign))[0] for days in (4000, 4500))
-        if padded is None or more is None or len(padded) != len(more):
-            continue
-        if values is None:
-            return [None]
-        found |= {
-            i for i, (now, a, b) in enumerate(zip(values, padded, more)) if _same(a, b) and not _same(now, a)
-        }
-    return sorted(found)
+        if padded and more and len(padded) == len(more):
+            found |= {i for i, (now, a, b) in enumerate(zip(values, padded, more)) if _same(a, b) and not _same(now, a)}
+    return sorted(found) or [None]
+
+
+class _Watched(np.ndarray):
+    """和一般的陣列一樣用，另外記下有沒有人要拿資料開頭以前的日子。"""
+
+    @classmethod
+    def watch(cls, values, asked):
+        watched = values.copy().view(cls)
+        watched.asked, watched.days, watched.first = asked, len(values), values[0]
+        return watched
+
+    def __array_finalize__(self, source):
+        for name in ("asked", "days", "first"):
+            setattr(self, name, getattr(source, name, None))
+
+    def __getitem__(self, key):
+        ends = (key.start, key.stop) if isinstance(key, slice) else (key,)
+        if self.asked is not None and any(isinstance(end, (int, np.integer)) and end < -self.days for end in ends):
+            self.asked.append(key)
+        return super().__getitem__(key)
+
+    def _compare(self, other, compare):
+        # 用日期找，例如 history["日期"] >= 三年前的今天
+        if self.asked is not None and isinstance(other, date) and isinstance(self.first, date) and other < self.first:
+            self.asked.append(other)
+        return compare(other)
+
+    def __lt__(self, other): return self._compare(other, super().__lt__)
+    def __le__(self, other): return self._compare(other, super().__le__)
+    def __gt__(self, other): return self._compare(other, super().__gt__)
+    def __ge__(self, other): return self._compare(other, super().__ge__)
+    def __eq__(self, other): return self._compare(other, super().__eq__)
 
 
 def _with_fake_past(history, count, sign):

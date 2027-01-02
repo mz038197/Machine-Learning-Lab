@@ -393,7 +393,7 @@ def _hand_in(tried, chosen, note):
             note=note,
         )
     lines = [f"今天是 {today}，下一個交易日猜 {next_price:.1f} 元/公斤。"] if path else []
-    # 「從第 5 節重跑」是給進階班看的，入門班的實驗本沒有分節。
+    # 「從第 5 節重跑」是給進階班看的，入門班的委託本沒有分節。
     return path is not None, lines + [line for line in said.getvalue().splitlines() if not line.startswith(STALE_HINT)]
 
 

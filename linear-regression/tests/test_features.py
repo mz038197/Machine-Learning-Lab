@@ -102,7 +102,13 @@ HOLIDAYS = {date(2022, 9, 9), date(2023, 10, 9), date(2024, 2, 8)}
     lambda h: h["價格"].max(),
     lambda h: h["價格"].min(),
     lambda h: len(h["價格"]),
-], ids=["年份", "星期幾", "近 30 天平均", "近 400 天平均", "連假前", "去年同一天", "歷年同月平均", "到今天為止最高", "到今天為止最低", "第幾天"])
+    lambda h: (h["價格"] < h["價格"][-1]).mean(),
+    lambda h: np.diff(h["價格"]).max(),
+    lambda h: (h["價格"] / h["交易量"]).mean(),
+    lambda h: np.corrcoef(h["價格"], h["交易量"])[0, 1],
+    lambda h: next((i for i, p in enumerate(h["價格"][::-1]) if p > 90), 999),
+], ids=["年份", "星期幾", "近 30 天平均", "近 400 天平均", "連假前", "去年同一天", "歷年同月平均", "到今天為止最高", "到今天為止最低", "第幾天",
+        "比過去幾成的日子貴", "最大的漲幅", "價格除以交易量的平均", "價格和交易量的相關", "離上次超過 90 元幾天"])
 def test_any_feature_known_today_passes(check, feature) -> None:
     assert check(feature) == [PASSED.strip()]
 
@@ -158,6 +164,28 @@ def _questions_shorter_than(days):
 ])
 def test_looking_back_too_far_is_not_silently_shortened(check, feature) -> None:
     assert check(feature, "近 600 天") == [FAILED, f" - 考題：「近 600 天」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
+
+
+def test_looking_back_too_far_in_outside_data_is_named(check) -> None:
+    temperature = {row[0]: 25.0 for row in cabbage.read_rows(cabbage.PAST_CSV) + cabbage.read_rows()}
+    lines = check(lambda h: np.mean([temperature[day.isoformat()] for day in h["日期"][-600:]]), "近 600 天氣溫")
+    assert lines == [FAILED, f" - 考題：「近 600 天氣溫」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
+
+
+def test_looking_back_too_far_by_date_is_reported(check) -> None:
+    lines = check(lambda h: h["價格"][h["日期"] >= _today(h) - timedelta(days=900)].mean(), "近 900 天")
+    assert lines[-1].startswith(" - 考題：「近 900 天」歷史不夠長，有 ")
+    lines = check(lambda h: h["價格"][h["日期"] <= _today(h) - timedelta(days=365 * 3)][-1])
+    assert any("考題：歷史不夠長" in line for line in lines)
+
+
+def test_only_the_feature_that_looks_back_too_far_is_named(capsys) -> None:
+    cabbage.check_features(
+        lambda h: [h["價格"][-1], h["價格"][-5:].mean(), h["價格"][-600:].max(), h["價格"].mean()],
+        ["今天價格", "近 5 日平均", "近 600 天最高", "到今天為止的平均"],
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2 and "考題：「近 600 天最高」歷史不夠長" in lines[1]
 
 
 def test_looking_back_too_far_by_position_is_not_reported_as_a_code_error(check) -> None:
