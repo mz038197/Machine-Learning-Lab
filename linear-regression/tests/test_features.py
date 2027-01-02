@@ -98,23 +98,8 @@ HOLIDAYS = {date(2022, 9, 9), date(2023, 10, 9), date(2024, 2, 8)}
     lambda h: h["價格"][-400:].mean(),
     lambda h: _today(h) + timedelta(days=1) in HOLIDAYS,
     lambda h: h["價格"][h["日期"] <= _today(h) - timedelta(days=365)][-1],
-    lambda h: h["價格"][h["月份"] == h["月份"][-1]].mean(),
-    lambda h: h["價格"].max(),
-    lambda h: h["價格"].min(),
-    lambda h: len(h["價格"]),
-    lambda h: (h["價格"] < h["價格"][-1]).mean(),
-    lambda h: np.diff(h["價格"]).max(),
-    lambda h: (h["價格"] / h["交易量"]).mean(),
-    lambda h: np.corrcoef(h["價格"], h["交易量"])[0, 1],
-    lambda h: max(p for p, m in zip(h["價格"], h["月份"]) if m == h["月份"][-1]),
-    lambda h: np.sort(h["價格"])[-10:].mean(),
-    lambda h: np.sort(h["價格"])[:10].mean(),
-    lambda h: float(np.dot(h["價格"][::-1], 0.02 * 0.98 ** np.arange(len(h["價格"])))),
     lambda h: sum(list(h["價格"])[-400:]) / 400,
-    lambda h: next((i for i, p in enumerate(h["價格"][::-1]) if p > 90), 999),
-], ids=["年份", "星期幾", "近 30 天平均", "近 400 天平均", "連假前", "去年同一天", "歷年同月平均", "到今天為止最高", "到今天為止最低", "第幾天",
-        "比過去幾成的日子貴", "最大的漲幅", "價格除以交易量的平均", "價格和交易量的相關", "歷年同月最高", "最貴的 10 天", "最便宜的 10 天", "越近越重要的平均", "清單寫的近 400 天平均",
-        "離上次超過 90 元幾天"])
+], ids=["年份", "星期幾", "近 30 天平均", "近 400 天平均", "連假前", "去年同一天", "清單寫的近 400 天平均"])
 def test_any_feature_known_today_passes(check, feature) -> None:
     assert check(feature) == [PASSED.strip()]
 
@@ -158,67 +143,47 @@ def test_outside_data_looked_up_without_a_default_says_which_side_stopped(check)
     ]
 
 
-def _questions_shorter_than(days):
-    return sum(len(history["價格"]) < days for history in cabbage.load_quiz()[1].values())
+def _too_far(name=""):
+    return [FAILED, *(f" - {side}：{name}翻超過 400 個交易日了。請少翻幾天。" for side in ("練習資料", "考題", "下一個交易日"))]
 
 
 @pytest.mark.parametrize("feature", [
-    lambda h: h["價格"][-600:].mean(),
+    lambda h: h["價格"][-401:].mean(),
+    lambda h: np.mean(list(h["價格"])[-600:]),
+    lambda h: h["價格"][::-1][:600].mean(),
+    lambda h: np.mean([p for d, p in zip(h["日期"], h["價格"]) if d >= _today(h) - timedelta(days=900)]),
+    lambda h: h["價格"].mean(),
+], ids=["近 401 天平均", "清單", "倒過來", "日期迴圈", "全部歷史的平均"])
+def test_looking_back_more_than_400_days_is_reported_on_every_side(check, feature) -> None:
+    assert check(feature, "我的欄位") == _too_far("「我的欄位」")
+
+
+@pytest.mark.parametrize("feature", [
     lambda h: h["價格"][-600:].max(),
-    lambda h: h["價格"][-600:].min(),
-    lambda h: h["價格"][-600:-590].mean(),
+    lambda h: max(list(h["價格"])[-600:]),
+    lambda h: min(list(h["價格"])[-600:]),
 ])
-def test_looking_back_too_far_is_not_silently_shortened(check, feature) -> None:
-    assert check(feature, "近 600 天") == [FAILED, f" - 考題：「近 600 天」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
+def test_highest_and_lowest_are_reported_where_the_older_days_change_the_answer(check, feature) -> None:
+    lines = check(feature, "近 600 天")
+    assert lines[0] == FAILED
+    assert " - 考題：「近 600 天」翻超過 400 個交易日了。請少翻幾天。" in lines
 
 
-def test_looking_back_too_far_in_outside_data_is_named(check) -> None:
-    temperature = {row[0]: 25.0 for row in cabbage.read_rows(cabbage.PAST_CSV) + cabbage.read_rows()}
-    lines = check(lambda h: np.mean([temperature[day.isoformat()] for day in h["日期"][-600:]]), "近 600 天氣溫")
-    assert lines == [FAILED, f" - 考題：「近 600 天氣溫」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
-
-
-def test_looking_back_too_far_by_date_is_reported(check) -> None:
-    lines = check(lambda h: h["價格"][h["日期"] >= _today(h) - timedelta(days=900)].mean(), "近 900 天")
-    assert lines[-1].startswith(" - 考題：「近 900 天」歷史不夠長，有 ")
-    lines = check(lambda h: h["價格"][h["日期"] <= _today(h) - timedelta(days=365 * 3)][-1])
-    assert any("考題：歷史不夠長" in line for line in lines)
+def test_looking_back_too_far_in_outside_data_is_reported(check) -> None:
+    temperature = {row[0]: float(row[0][-2:]) for row in cabbage.read_rows(cabbage.PAST_CSV) + cabbage.read_rows()}
+    lines = check(lambda h: np.mean([temperature[day.isoformat()] for day in list(h["日期"])[-600:]]), "近 600 天氣溫")
+    assert lines == _too_far("「近 600 天氣溫」")
 
 
 def test_only_the_feature_that_looks_back_too_far_is_named(capsys) -> None:
     cabbage.check_features(
-        lambda h: [h["價格"][-1], h["價格"][-5:].mean(), h["價格"][-600:].max(), h["價格"].mean()],
-        ["今天價格", "近 5 日平均", "近 600 天最高", "到今天為止的平均"],
+        lambda h: [h["價格"][-1], h["價格"][-5:].mean(), h["價格"][-600:].mean()], ["今天價格", "近 5 日平均", "近 600 天平均"]
     )
-    lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 2 and "考題：「近 600 天最高」歷史不夠長" in lines[1]
+    assert capsys.readouterr().out.splitlines() == _too_far("「近 600 天平均」")
 
 
-@pytest.mark.parametrize("feature", [
-    lambda h: np.mean(list(h["價格"])[-600:]),
-    lambda h: np.mean(h["價格"].tolist()[-600:]),
-    lambda h: np.array(h["價格"])[-600:].mean(),
-    lambda h: h["價格"][::-1][:600].mean(),
-    lambda h: h["價格"][max(0, len(h["價格"]) - 600):].mean(),
-    lambda h: np.mean([p for p in h["價格"]][-600:]),
-])
-def test_looking_back_too_far_through_a_list_is_not_silently_shortened(check, feature) -> None:
-    assert check(feature, "近 600 天") == [FAILED, f" - 考題：「近 600 天」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
-
-
-def test_looking_back_too_far_with_a_date_loop_is_reported(check) -> None:
-    lines = check(lambda h: np.mean([p for d, p in zip(h["日期"], h["價格"]) if d >= _today(h) - timedelta(days=900)]), "近 900 天")
-    assert lines[1].startswith(" - 考題：「近 900 天」歷史不夠長，有 ")
-
-
-def test_looking_back_too_far_by_position_is_not_reported_as_a_code_error(check) -> None:
-    assert check(lambda h: h["價格"][-600]) == [FAILED, f" - 考題：歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
-
-
-def test_looking_back_past_the_start_names_every_side(check) -> None:
-    lines = check(lambda h: h["價格"][-3000:].mean())
-    assert [line.split("：")[0] for line in lines[1:]] == [" - 練習資料", " - 考題", " - 下一個交易日"]
-    assert "有 861 天翻到資料的開頭了" in lines[1]
+def test_an_error_only_with_400_days_means_it_looks_back_too_far(check) -> None:
+    assert check(lambda h: h["價格"][-420]) == _too_far()
 
 
 def test_code_error_names_the_first_practice_day(check) -> None:

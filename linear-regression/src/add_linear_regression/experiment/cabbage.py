@@ -19,7 +19,6 @@
 """
 import contextlib
 import csv
-import functools
 import http.client
 import io
 import json
@@ -42,6 +41,7 @@ STALE_HINT = "下一個交易日的預測，是用 "
 
 COLUMNS = ("日期", "月份", "平均批發價（元/公斤）", "交易量（噸）")
 WINDOW = 10
+LOOK_BACK = 400  # 欄位最多往前翻幾個交易日。每一題考題都至少有這麼多天
 VERSION = 1
 QUESTIONS = tuple(f"Q{i:02d}" for i in range(1, 21))
 
@@ -174,34 +174,28 @@ class _Side:
         self.good = []     # [(history, 欄位的數字), …]
         self.errors = []   # [(哪一天, 原因), …]
         self.missing = {}  # 第幾個欄位 → 算不出來的日子
-        self.short = {}    # 第幾個欄位 → 翻到資料開頭的日子。整段出錯時不知道是哪一個欄位，寫 None
+        self.too_far = set()  # 翻太多天的是第幾個欄位。整段出錯時不知道是哪一個，寫 None
 
     def run(self, make_features):
-        look_back = True
-        # 從歷史最短的開始。練習資料有八百多天，遇到夠長的那一天，後面更長的就不用再查。
-        for label, history in sorted(self.days, key=lambda day: len(day[1]["價格"])):
+        for label, history in self.days:
             values, error = _try(make_features, history)
-            short = _too_short(make_features, history, values) if look_back else []
-            look_back = bool(short) or self.unit != "天"
-            for i in short:
-                self.short.setdefault(i, []).append(label)
             if values is None:
-                if not short:
-                    self.errors.append((label, error))
+                self.errors.append((label, error))
                 continue
+            too_far = _too_far(make_features, history, values)
+            self.too_far |= too_far
             self.good.append((history, values))
             for i, value in enumerate(values):
-                if not math.isfinite(value) and i not in short:
+                if not math.isfinite(value) and i not in too_far:
                     self.missing.setdefault(i, []).append(label)
 
     def problems(self, names):
         def column(i):
             return f"「{names[i]}」" if i < len(names) else f"第 {i + 1} 個欄位"
 
-        order = [label for label, _ in self.days]
         found = []
         if self.errors:
-            label, error = min(self.errors, key=lambda item: order.index(item[0]))
+            label, error = self.errors[0]
             where = f"在今天（{label}）算到一半出錯"
             if self.unit:
                 space = "" if label.startswith("第") else " "
@@ -211,12 +205,10 @@ class _Side:
             if self.unit is None:
                 found.append(f"{column(i)}在今天（{labels[0]}）算不出來。這一天可能還沒有資料。")
                 continue
-            labels = sorted(labels, key=order.index)
             listed = "、".join(labels[:5]) + (f"……共 {len(labels)} {self.unit}" if len(labels) > 5 else "")
             found.append(f"{column(i)}有 {len(labels)} {self.unit}算不出來：{listed}。這幾天可能沒有資料。")
-        for i, labels in self.short.items():
-            count = f"有 {len(labels)} {self.unit}" if self.unit else ""
-            found.append(f"{'' if i is None else column(i)}歷史不夠長，{count}翻到資料的開頭了。請少翻幾天。")
+        for i in sorted(self.too_far, key=lambda i: -1 if i is None else i):
+            found.append(f"{'' if i is None else column(i)}翻超過 {LOOK_BACK} 個交易日了。請少翻幾天。")
         return [f"{self.name}：{message}" for message in found]
 
 
@@ -242,105 +234,15 @@ def _feature(i, value):
     return float(value)
 
 
-def _too_short(make_features, history, values):
-    """哪幾個欄位要翻到資料的開頭以前。不知道是哪一個時回傳 [None]，沒有就回傳 []。
+def _too_far(make_features, history, values):
+    """只給最後 400 個交易日再算一次。答案和給全部歷史時不同的欄位，就是翻太多天了。
 
-    price[-600:] 在只有 500 天時不會出錯，只會悄悄少算，所以要看程式有沒有去拿開頭以前的資料。
-    「到今天為止的平均」這種有多少用多少的欄位，不會去拿，所以不算。
+    考題的歷史比練習資料短。price[-600:] 在只有 500 天時不會出錯，只會悄悄少算，所以三邊都照同一個上限查。
     """
-    asked = []
-    _try(make_features, {name: _Watched.watch(values, asked) for name, values in history.items()})
-    if not asked:  # list(price)[-600:] 這種先換成別的東西再拿的，上面看不到
-        return _changed_by_more_days(make_features, history, values)
-    if values is None:
-        return [None]
-    if len(values) == 2:  # 第一個是今天價格，只剩一個可能
-        return [1]
-    # 有好幾個欄位時，在開頭以前接上假的菜價再算。接了會變、接更多就不再變的，就是翻太多天的那一個。
-    found = set()
-    for sign in (1, -1):  # 假的菜價很高和很低各試一次，最高價和最低價才都查得到
-        padded, more = (_try(make_features, _with_fake_past(history, days, sign))[0] for days in (4000, 4500))
-        if padded and more and len(padded) == len(more):
-            found |= {i for i, (now, a, b) in enumerate(zip(values, padded, more)) if _same(a, b) and not _same(now, a)}
-    return sorted(found) or [None]
-
-
-def _changed_by_more_days(make_features, history, values):
-    """在開頭以前接上同一段歷史的重複。回傳接了答案會變、而且和更早的日子無關的欄位。
-
-    用全部歷史的欄位，例如平均、最高價、比過去幾成的日子貴，接上重複的日子不會變，或是跟著更早的日子變。
-    """
-    times = math.ceil(4000 / len(history["價格"]))
-    longer, high, low = (_try(make_features, _with_repeats(history, times, far))[0] for far in ((), (3, 3), (0.1, 0.1)))
-    if longer is None or high is None or low is None or not len(longer) == len(high) == len(low):
-        return []
-    if values is None:
-        return [None]
-    return [
-        i for i, (now, a, b, c) in enumerate(zip(values, longer, high, low))
-        if a == b == c and not _same(now, a)
-    ]
-
-
-def _with_repeats(history, times, far):
-    """前面接 times 份一樣的歷史，再往前接價格和交易量乘上 far 的幾份。"""
-    days = history["日期"]
-    shift = timedelta(days=364 * ((days[-1] - days[0]).days // 364 + 1))  # 一年差不多 364 天，星期幾也不變
-    scales = [*far, *[1] * times, 1]
-    copies = range(len(scales) - 1, -1, -1)
-    return {
-        "日期": np.concatenate([days - shift * i for i in copies]),
-        "月份": np.tile(history["月份"], len(scales)),
-        **{name: np.concatenate([history[name] * scale for scale in scales]) for name in ("價格", "交易量")},
-    }
-
-
-class _Watched(np.ndarray):
-    """和一般的陣列一樣用，另外記下有沒有人要拿資料開頭以前的日子。"""
-
-    @classmethod
-    def watch(cls, values, asked):
-        watched = values.copy().view(cls)
-        watched.asked, watched.days, watched.first = asked, len(values), values[0]
-        return watched
-
-    def __array_finalize__(self, source):
-        for name in ("asked", "days", "first"):
-            setattr(self, name, getattr(source, name, None))
-
-    def __getitem__(self, key):
-        ends = (key.start, key.stop) if isinstance(key, slice) else (key,)
-        if self.asked is not None and any(isinstance(end, (int, np.integer)) and end < -self.days for end in ends):
-            self.asked.append(key)
-        return super().__getitem__(key)
-
-    def _compare(self, other, compare):
-        # 用日期找，例如 history["日期"] >= 三年前的今天
-        if self.asked is not None and isinstance(other, date) and isinstance(self.first, date) and other < self.first:
-            self.asked.append(other)
-        return compare(other)
-
-    def __lt__(self, other): return self._compare(other, super().__lt__)
-    def __le__(self, other): return self._compare(other, super().__le__)
-    def __gt__(self, other): return self._compare(other, super().__gt__)
-    def __ge__(self, other): return self._compare(other, super().__ge__)
-    def __eq__(self, other): return self._compare(other, super().__eq__)
-
-
-def _with_fake_past(history, count, sign):
-    fake = _fake_past(history["日期"][0], count, sign)
-    return {name: np.concatenate([fake[name], values]) for name, values in history.items()}
-
-
-@functools.lru_cache(maxsize=4)  # 每一天都接同一段，不用重做
-def _fake_past(first, count, sign):
-    days = [first - timedelta(days=i) for i in range(count, 0, -1)]
-    numbers = sign * (300 + np.arange(count, 0, -1) / 10)  # 越早越極端，而且每天都不同
-    return {"日期": np.array(days, dtype=object), "月份": np.array([day.month for day in days]), "價格": numbers, "交易量": numbers}
-
-
-def _same(a, b):
-    return math.isclose(a, b, rel_tol=1e-3, abs_tol=1e-6)
+    recent, _ = _try(make_features, {name: days[-LOOK_BACK:] for name, days in history.items()})
+    if recent is None:
+        return {None}
+    return {i for i, (a, b) in enumerate(zip(values, recent)) if not (a == b or math.isclose(a, b, rel_tol=1e-6) or a != a and b != b)}
 
 
 # ---- 交件檔 ----
