@@ -1,22 +1,32 @@
-"""高麗菜猜價的小工具：讀考題、拿最近 10 個交易日、檢查和產生交件檔。
+"""高麗菜猜價的小工具：給練習資料、考題和最近的菜價，檢查欄位，檢查和產生交件檔。
 
-已經寫好，不用改。進階班的委託本會用到這三個：
+已經寫好，不用改。進階班的委託本會用到這五個：
 
-    from cabbage import load_quiz, latest_days, save_submission
+    from cabbage import load_practice, check_features, load_quiz, latest_days, save_submission
 
-一段 days 是連續 10 個交易日，形狀 10×3，最後一列是今天。
-三欄依序是月份、平均批發價（元/公斤）、交易量（噸）。
+一份 history 是到某一個「今天」為止的全部菜價，舊的在前，最後一筆是今天。用名稱取資料：
+
+    history["日期"]     每一天的日期，可以用 .year、.month、.weekday()（星期一是 0）、.isoformat()
+    history["月份"]     1 到 12
+    history["價格"]     平均批發價（元/公斤）
+    history["交易量"]   噸
+
+練習資料、考題和下一個交易日拿到的 history 格式都一樣，所以欄位只要寫一次。
+每一份都是獨立的，裡面沒有今天以後的菜價。
 
 價格與交易量來自農業部「農產品交易行情」（https://data.gov.tw/dataset/8066），
 採用政府資料開放授權條款第 1 版（https://data.gov.tw/license）。
 """
+import contextlib
 import csv
 import http.client
+import io
 import json
 import math
 import ssl
 import urllib.parse
 import urllib.request
+import warnings
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -24,11 +34,14 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 PRICE_CSV = HERE / "data" / "taipei2_cabbage.csv"
+PAST_CSV = HERE / "data" / "taipei2_cabbage_past.csv"  # 2021 到 2023 年，只用來往前翻，不拿來訓練
 QUIZ_JSON = HERE / "data" / "cabbage_quiz.json"
 SUBMISSION_NAME = "交件檔.json"
+STALE_HINT = "下一個交易日的預測，是用 "
 
 COLUMNS = ("日期", "月份", "平均批發價（元/公斤）", "交易量（噸）")
 WINDOW = 10
+LOOK_BACK = 400  # 欄位最多往前翻幾個交易日。每一題考題都至少有這麼多天
 VERSION = 1
 QUESTIONS = tuple(f"Q{i:02d}" for i in range(1, 21))
 
@@ -38,26 +51,57 @@ CROP_NAME, CROP_CODE, MARKET = "甘藍-初秋", "LA1", "台北二"
 
 # ---- 讀資料 ----
 
+def load_practice():
+    """回傳 (histories, y)：練習用的每一個今天，和它的下一個交易日的價格。舊的在前。
+
+    今天和答案都在 2024 年起的菜價表裡。history 往前可以翻到舊菜價。
+    """
+    past, rows = read_rows(PAST_CSV), read_rows()
+    columns = _columns(past + rows)
+    histories = [_until(columns, len(past) + i) for i in range(WINDOW, len(rows))]
+    return histories, np.array([row[2] for row in rows[WINDOW:]], dtype=float)
+
+
 def load_quiz(path=QUIZ_JSON):
-    """回傳 (考題編號, {"Q01": days, …})。每題的 days 形狀是 10×3。"""
+    """回傳 (考題編號, {"Q01": history, …})。題目檔只寫每題的今天是哪一天。"""
     quiz = json.loads(Path(path).read_text(encoding="utf-8"))
-    return quiz["quiz_id"], {q: np.array(days, dtype=float) for q, days in quiz["questions"].items()}
+    rows = read_rows(PAST_CSV) + read_rows()
+    columns, days = _columns(rows), [row[0] for row in rows]
+    return quiz["quiz_id"], {q: _until(columns, days.index(today) + 1) for q, today in quiz["questions"].items()}
 
 
 def latest_days():
-    """回傳 (今天的日期, days)。從農業部取得最近 10 個交易日，連不上時改讀 data/ 裡的 CSV。"""
+    """回傳 (今天的日期, history)。從農業部取得最近的菜價，接在 data/ 的菜價後面。連不上時只用 data/ 裡的。"""
+    rows = read_rows()
     try:
         end = date.today()
-        # 過年會連休好幾天，多抓一些才湊得到 10 個交易日。
-        rows = fetch_rows(end - timedelta(days=45), end)
-        if len(rows) < WINDOW:
+        # 過年會連休好幾天，多抓一些才湊得到 10 個交易日。菜價表很久沒更新時，從它的最後一天開始抓，中間才不會缺。
+        start = min(end - timedelta(days=45), date.fromisoformat(rows[-1][0]))
+        latest = fetch_rows(start, end)
+        if len(latest) < WINDOW:
             raise ValueError("資料不到 10 個交易日")
+        rows = sorted({row[0]: row for row in rows + latest}.values())
         print(f"從農業部取得最近 {WINDOW} 個交易日，今天是 {rows[-1][0]}。")
     except (OSError, ValueError, KeyError, http.client.HTTPException) as problem:
-        rows = read_rows()
         print(f"連不上農業部（{problem}），改讀 {PRICE_CSV.name}，今天是 {rows[-1][0]}。")
         print("想用更新的資料，請老師給你新的 CSV，換掉 data/ 裡的檔案，再跑一次。")
-    return rows[-1][0], np.array([row[1:] for row in rows[-WINDOW:]], dtype=float)
+    rows = read_rows(PAST_CSV) + rows
+    return rows[-1][0], _until(_columns(rows), len(rows))
+
+
+def _columns(rows):
+    days, months, prices, volumes = zip(*rows)
+    return {
+        "日期": np.array([date.fromisoformat(day) for day in days], dtype=object),
+        "月份": np.array(months),
+        "價格": np.array(prices, dtype=float),
+        "交易量": np.array(volumes, dtype=float),
+    }
+
+
+def _until(columns, end):
+    """前 end 天的一份 history。一定要複製：切片會連著原本的資料，看得到今天以後的菜價。"""
+    return {name: values[:end].copy() for name, values in columns.items()}
 
 
 def read_rows(path=PRICE_CSV):
@@ -90,6 +134,115 @@ def fetch_rows(start, end):
 
 def _roc(day):
     return f"{day.year - 1911}.{day.month:02d}.{day.day:02d}"
+
+
+# ---- 三邊檢查 ----
+
+def check_features(make_features, feature_names):
+    """用 make_features 把練習資料、考題和下一個交易日都算一次，印出哪一邊、哪幾天算不出來。"""
+    names = [str(name) for name in feature_names]
+    with contextlib.redirect_stdout(io.StringIO()):  # 這裡只看算不算得出來，不用印今天是哪一天
+        sides = [
+            _Side("練習資料", "天", [(_day(h), h) for h in load_practice()[0]]),
+            _Side("考題", "題", [(f"{_names([q])}（{_day(h)}）", h) for q, h in load_quiz()[1].items()]),
+            _Side("下一個交易日", None, [(_day(h), h) for h in [latest_days()[1]]]),
+        ]
+        for side in sides:
+            side.run(make_features)
+    good = [(h, values) for side in sides for h, values in side.good]
+    problems = []
+    counts = [len(values) for _, values in good if len(values) != len(names)]
+    if counts:
+        problems.append(f"算出 {counts[0]} 個欄位，feature_names 有 {len(names)} 個名稱，要一樣多。")
+    if any(not values or (math.isfinite(values[0]) and not math.isclose(values[0], h["價格"][-1])) for h, values in good):
+        problems.append("第一個欄位要是今天價格。")
+    for side in sides:
+        problems += side.problems(names)
+    if not problems:
+        print("三邊都算得出來：練習資料、20 題考題、下一個交易日。可以往下訓練。")
+        return
+    print("還不能用，先修好這些地方：")
+    for message in problems:
+        print(" -", message)
+
+
+class _Side:
+    """三邊的其中一邊。days 是 [(哪一天或哪一題, history), …]，unit 是 None 時只有一天。"""
+
+    def __init__(self, name, unit, days):
+        self.name, self.unit, self.days = name, unit, days
+        self.good = []     # [(history, 欄位的數字), …]
+        self.errors = []   # [(哪一天, 原因), …]
+        self.missing = {}  # 第幾個欄位 → 算不出來的日子
+        self.too_far = set()  # 翻太多天的是第幾個欄位。整段出錯時不知道是哪一個，寫 None
+
+    def run(self, make_features):
+        for label, history in self.days:
+            values, error = _try(make_features, history)
+            if values is None:
+                self.errors.append((label, error))
+                continue
+            too_far = _too_far(make_features, history, values)
+            self.too_far |= too_far
+            self.good.append((history, values))
+            for i, value in enumerate(values):
+                if not math.isfinite(value) and i not in too_far:
+                    self.missing.setdefault(i, []).append(label)
+
+    def problems(self, names):
+        def column(i):
+            return f"「{names[i]}」" if i < len(names) else f"第 {i + 1} 個欄位"
+
+        found = []
+        if self.errors:
+            label, error = self.errors[0]
+            where = f"在今天（{label}）算到一半出錯"
+            if self.unit:
+                space = "" if label.startswith("第") else " "
+                where = f"有 {len(self.errors)} {self.unit}算到一半出錯，第一{self.unit}是{space}{label}"
+            found.append(f"{where}。錯誤是：{type(error).__name__}: {error}。")
+        for i, labels in sorted(self.missing.items()):
+            if self.unit is None:
+                found.append(f"{column(i)}在今天（{labels[0]}）算不出來。這一天可能還沒有資料。")
+                continue
+            listed = "、".join(labels[:5]) + (f"……共 {len(labels)} {self.unit}" if len(labels) > 5 else "")
+            found.append(f"{column(i)}有 {len(labels)} {self.unit}算不出來：{listed}。這幾天可能沒有資料。")
+        for i in sorted(self.too_far, key=lambda i: -1 if i is None else i):
+            found.append(f"{'' if i is None else column(i)}翻超過 {LOOK_BACK} 個交易日了。請少翻幾天。")
+        return [f"{self.name}：{message}" for message in found]
+
+
+def _day(history):
+    return history["日期"][-1].isoformat()
+
+
+def _try(make_features, history):
+    """算一天的欄位，回傳 (數字, None) 或 (None, 錯誤)。缺的寫成 nan。"""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = make_features(_until(history, None))
+            return [_feature(i, value) for i, value in enumerate(result, start=1)], None
+    except Exception as error:  # 學生的程式什麼錯都可能有，全部換成一句話告訴他
+        return None, error
+
+
+def _feature(i, value):
+    value = math.nan if value is None else _number(value)
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"第 {i} 個欄位不是一個數字")
+    return float(value)
+
+
+def _too_far(make_features, history, values):
+    """只給最後 400 個交易日再算一次。答案和給全部歷史時不同的欄位，就是翻太多天了。
+
+    考題的歷史比練習資料短。price[-600:] 在只有 500 天時不會出錯，只會悄悄少算，所以三邊都照同一個上限查。
+    """
+    recent, _ = _try(make_features, {name: days[-LOOK_BACK:] for name, days in history.items()})
+    if recent is None:
+        return {None}
+    return {i for i, (a, b) in enumerate(zip(values, recent)) if not (a == b or math.isclose(a, b, rel_tol=1e-6) or a != a and b != b)}
 
 
 # ---- 交件檔 ----
@@ -136,6 +289,8 @@ def save_submission(*, predictions, next_day=None, feature_names=None, w=None, b
         return None
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"寫好了：{path}")
+    if _next_day_works(data.get("next_day")):
+        print(f"{STALE_HINT}{data['next_day']['based_on']} 當今天算的。隔天才交，請從第 5 節重跑。")
     for message in warnings:
         print(" - 提醒：", message, sep="")
     return path
@@ -170,7 +325,7 @@ def check_submission(data, quiz_id):
     next_day = data.get("next_day")
     if next_day is None:
         warnings.append("沒有下一個交易日的預測，這次不參加揭曉")
-    elif not (isinstance(next_day, dict) and _is_date(next_day.get("based_on")) and _is_number(next_day.get("prediction"))):
+    elif not _next_day_works(next_day):
         warnings.append("下一個交易日的預測內容不對，這次不參加揭曉")
     if not isinstance(data.get("model"), dict):
         warnings.append("沒有模型的權重")
@@ -178,6 +333,10 @@ def check_submission(data, quiz_id):
     if not isinstance(note, str) or not note.strip():
         warnings.append("沒有寫判斷")
     return errors, warnings
+
+
+def _next_day_works(next_day):
+    return isinstance(next_day, dict) and _is_date(next_day.get("based_on")) and _is_number(next_day.get("prediction"))
 
 
 def _model(names, w, b, mu, sigma):

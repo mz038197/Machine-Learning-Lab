@@ -23,6 +23,7 @@ def _source(tmp_path: Path) -> Path:
     (source / "data" / "ex1data1.csv").write_text("1,2\n", encoding="utf-8")
     (source / "data" / "ex1data2.csv").write_text("3,4,5\n", encoding="utf-8")
     (source / "data" / "taipei2_cabbage.csv").write_text("cabbage\n", encoding="utf-8")
+    (source / "data" / "taipei2_cabbage_past.csv").write_text("past\n", encoding="utf-8")
     (source / "data" / "cabbage_quiz.json").write_text("quiz", encoding="utf-8")
     return source
 
@@ -53,6 +54,7 @@ def test_writes_experiment_folder_and_adds_packages(tmp_path: Path) -> None:
     assert (folder / "data" / "ex1data1.csv").read_text(encoding="utf-8") == "1,2\n"
     assert (folder / "data" / "ex1data2.csv").read_text(encoding="utf-8") == "3,4,5\n"
     assert (folder / "data" / "taipei2_cabbage.csv").read_text(encoding="utf-8") == "cabbage\n"
+    assert (folder / "data" / "taipei2_cabbage_past.csv").read_text(encoding="utf-8") == "past\n"
     assert (folder / "data" / "cabbage_quiz.json").read_text(encoding="utf-8") == "quiz"
     assert calls == [
         ["uv", "add", "--directory", str(project), *PACKAGES],
@@ -100,6 +102,15 @@ def test_existing_folder_is_left_alone_while_packages_are_added(tmp_path: Path) 
     assert "高麗菜猜價_入門.ipynb、高麗菜猜價_進階.ipynb" in result.message
     assert "data/ex1data1.csv" in result.message
     assert "改成別的名字，再裝一次" in result.message
+
+
+def test_folder_from_before_the_past_prices_is_asked_to_rename(tmp_path: Path) -> None:
+    source = _source(tmp_path)
+    materialize(tmp_path, source_dir=source, run_uv=_runner([]))
+    (tmp_path / "線性回歸" / "data" / "taipei2_cabbage_past.csv").unlink()
+    again = materialize(tmp_path, source_dir=source, run_uv=_runner([]))
+    assert "少了：data/taipei2_cabbage_past.csv。" in again.message
+    assert "改成別的名字，再裝一次" in again.message
 
 
 def test_second_install_of_a_complete_folder_does_not_ask_to_rename(tmp_path: Path) -> None:

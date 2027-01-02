@@ -4,6 +4,7 @@
     uv run python tools/build_briefs.py
 
 第二行把新資料放進 委託.html。只要發新的 CSV 給學生時，發 taipei2_cabbage.csv 就好。
+2021 到 2023 年的舊菜價在 taipei2_cabbage_past.csv，只給考題和練習資料往前翻，不用更新，這支程式不動它。
 資料來自農業部「農產品交易行情」（https://data.gov.tw/dataset/8066）。
 """
 import argparse
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "linear-regression/src/add_linear_regression/experiment"))
 import cabbage  # noqa: E402
 
-FIRST_YEAR = 2024
+FIRST_YEAR = 2024  # 再早的年份是舊菜價，不拿來訓練
 
 
 def main() -> None:

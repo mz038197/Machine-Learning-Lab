@@ -21,7 +21,7 @@ ROOT_FILES = (
     SUBMISSION_TOOLS_NAME,
     WIDGETS_NAME,
 )
-DATA_FILES = ("ex1data1.csv", "ex1data2.csv", "taipei2_cabbage.csv", "cabbage_quiz.json")
+DATA_FILES = ("ex1data1.csv", "ex1data2.csv", "taipei2_cabbage.csv", "taipei2_cabbage_past.csv", "cabbage_quiz.json")
 PACKAGES = ("numpy", "matplotlib", "scikit-learn", "ipykernel", "ipywidgets")
 PROJECT_NAME = "student-project"
 

@@ -4,8 +4,9 @@
 
     uv run python tools/cabbage_quiz.py draw --quiz-id cabbage-01 --answers <hex-island>/server/cabbage-answers.json
 
-種子在執行時輸入，不要寫進程式、文件或 commit。答案和真實日期也一樣，只能放在私有的 hex-island。
-原因寫在 docs/adr/0002-quiz-answers-in-hex-island.md。
+種子在執行時輸入，不要寫進程式、文件或 commit。答案也一樣，只能放在私有的 hex-island。
+題目檔只寫每題的今天是哪一天。實驗夾的舊菜價要包含考題的日子，往前還要翻得到 400 個交易日。
+原因寫在 docs/adr/0002-quiz-answers-in-hex-island.md 和 0003-one-feature-code-for-three-sides.md。
 
 算成績（只印總成績）：
 
@@ -26,11 +27,11 @@ import cabbage  # noqa: E402
 # 2024 年起的菜價已經在公開的 git 歷史裡，不能拿來出題。
 YEARS = (2022, 2023)
 MONTHS = (6, 10)
-BLOCK = cabbage.WINDOW + 1  # 10 個交易日，加上答案那一天
+BLOCK = cabbage.WINDOW + 1  # 到今天為止的 10 個交易日，加上答案那一天。題目之間至少隔這麼遠
 
 
 def draw(seasons, seed):
-    """從每一季抽一樣多題，任何一天最多用一次。回傳 (題目, 答案)，題號和日期的順序無關。"""
+    """從每一季抽一樣多題，任何一天最多用一次。回傳 (每題的今天, 答案)，題號和日期的順序無關。"""
     rng = random.Random(seed)
     per_season = len(cabbage.QUESTIONS) // len(seasons)
     blocks = []
@@ -43,9 +44,9 @@ def draw(seasons, seed):
     rng.shuffle(blocks)
     questions, answers = {}, {}
     for q, block in zip(cabbage.QUESTIONS, blocks):
-        *window, answer = block
-        questions[q] = [list(row[1:]) for row in window]
-        answers[q] = {"price": answer[2], "today_price": window[-1][2], "date": answer[0]}
+        *_, today, answer = block
+        questions[q] = today[0]
+        answers[q] = {"price": answer[2], "today_price": today[2], "date": answer[0]}
     return questions, answers
 
 
@@ -58,13 +59,7 @@ def score(predictions, answers):
 
 
 def _write_quiz(quiz_id, questions):
-    # 一天一行，看 diff 時比較清楚。
-    body = ",\n".join(
-        f'  "{q}": [\n' + ",\n".join(f"   {json.dumps(day)}" for day in days) + "\n  ]" for q, days in questions.items()
-    )
-    columns = json.dumps(cabbage.COLUMNS[1:], ensure_ascii=False)
-    text = f'{{\n "quiz_id": {json.dumps(quiz_id)},\n "columns": {columns},\n "questions": {{\n{body}\n }}\n}}\n'
-    json.loads(text)
+    text = json.dumps({"quiz_id": quiz_id, "questions": questions}, indent=1) + "\n"
     cabbage.QUIZ_JSON.write_text(text, encoding="utf-8", newline="\n")
 
 

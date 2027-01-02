@@ -19,7 +19,7 @@ from pathlib import Path
 import ipywidgets as W
 import numpy as np
 
-from cabbage import SUBMISSION_NAME, WINDOW, latest_days, load_quiz, read_rows, save_submission
+from cabbage import STALE_HINT, SUBMISSION_NAME, WINDOW, latest_days, load_practice, load_quiz, read_rows, save_submission
 
 HERE = Path(__file__).resolve().parent
 ME, AI = "#1565c0", "#e65100"
@@ -339,12 +339,12 @@ def 加上收入():
 
 # ---- 高麗菜猜價（入門班的委託本） ----
 
-# 每種資料怎麼從 10 個交易日算出來。一列是月份、價格、交易量，最後一列是今天。
+# 每種資料怎麼從到今天為止的菜價算出來。
 FEATURES = {
-    "今天價格": lambda days: days[-1, 1],
-    "近 10 日平均": lambda days: days[:, 1].mean(),
-    "今天交易量": lambda days: days[-1, 2],
-    "月份": lambda days: days[-1, 0],
+    "今天價格": lambda history: history["價格"][-1],
+    "近 10 日平均": lambda history: history["價格"][-WINDOW:].mean(),
+    "今天交易量": lambda history: history["交易量"][-1],
+    "月份": lambda history: history["月份"][-1],
 }
 
 
@@ -352,15 +352,13 @@ class _Market:
     """高麗菜的歷史資料，依日期先後切開：前 80% 訓練，最後 20% 測試。"""
 
     def __init__(self):
-        table = np.array([row[1:] for row in read_rows()], dtype=float)
-        self.days = [table[i - WINDOW + 1 : i + 1] for i in range(WINDOW - 1, len(table) - 1)]
-        self.answers = table[WINDOW:, 1]
+        self.histories, self.answers = load_practice()
         self.cut = int(len(self.answers) * 0.8)
-        today = np.array([days[-1, 1] for days in self.days])
+        today = np.array([history["價格"][-1] for history in self.histories])
         self.baseline = _gap(today[self.cut:], self.answers[self.cut:])
 
     def train(self, names, rounds):
-        X = np.array([[FEATURES[n](days) for n in names] for days in self.days])
+        X = np.array([[FEATURES[n](history) for n in names] for history in self.histories])
         mu, sigma = X[: self.cut].mean(axis=0), X[: self.cut].std(axis=0)
         scaled = (X - mu) / sigma
         for w, b in _train(scaled[: self.cut], self.answers[: self.cut], rounds):
@@ -374,8 +372,8 @@ class _Model:
         self.names, self.rounds, self.error = names, rounds, error
         self.w, self.b, self.mu, self.sigma = w, b, mu, sigma
 
-    def predict(self, days):
-        x = np.array([FEATURES[n](days) for n in self.names])
+    def predict(self, history):
+        x = np.array([FEATURES[n](history) for n in self.names])
         return float((x - self.mu) / self.sigma @ self.w + self.b)
 
 
@@ -384,10 +382,10 @@ def _hand_in(tried, chosen, note):
     model = tried[chosen]
     said = io.StringIO()  # cabbage.py 用 print 說話，按鈕裡的 print 在 VS Code 看不到，改放到畫面上
     with contextlib.redirect_stdout(said):
-        today, days = latest_days()
-        next_price = model.predict(days)
+        today, history = latest_days()
+        next_price = model.predict(history)
         path = save_submission(
-            predictions={q: model.predict(d) for q, d in load_quiz()[1].items()},
+            predictions={q: model.predict(h) for q, h in load_quiz()[1].items()},
             next_day=(today, next_price),
             feature_names=model.names, w=model.w, b=model.b, mu=model.mu, sigma=model.sigma,
             trials=[{"features": m.names, "epochs": m.rounds, "error": m.error} for m in tried],
@@ -395,7 +393,8 @@ def _hand_in(tried, chosen, note):
             note=note,
         )
     lines = [f"今天是 {today}，下一個交易日猜 {next_price:.1f} 元/公斤。"] if path else []
-    return path is not None, lines + said.getvalue().splitlines()
+    # 「從第 5 節重跑」是給進階班看的，入門班的委託本沒有分節。
+    return path is not None, lines + [line for line in said.getvalue().splitlines() if not line.startswith(STALE_HINT)]
 
 
 def _table(market, tried):
