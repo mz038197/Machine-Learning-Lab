@@ -22,22 +22,19 @@ def _season(year: int) -> list[tuple]:
 SEASONS = [_season(2022), _season(2023)]
 
 
-def test_draw_gives_20_questions_of_10_days_and_the_answer_is_the_next_trading_day() -> None:
+def test_draw_gives_the_date_of_today_and_the_answer_is_the_next_trading_day() -> None:
     questions, answers = cabbage_quiz.draw(SEASONS, "測試用")
     assert list(questions) == list(answers) == list(cabbage.QUESTIONS)
-    prices = {row[2]: row[0] for season in SEASONS for row in season}
-    for q in questions:
-        window = [day[1] for day in questions[q]]
-        assert window == [window[0] + i for i in range(10)]
-        assert answers[q]["price"] == window[-1] + 1
-        assert answers[q]["today_price"] == window[-1]
-        assert answers[q]["date"] == prices[window[-1] + 1]
+    prices = {row[0]: row[2] for season in SEASONS for row in season}
+    for q, today in questions.items():
+        assert answers[q]["today_price"] == prices[today]
+        assert answers[q]["price"] == prices[today] + 1 == prices[answers[q]["date"]]
 
 
-def test_no_day_is_used_twice_so_no_question_shows_another_answer() -> None:
+def test_questions_are_at_least_10_days_and_an_answer_apart() -> None:
     for seed in range(50):
-        questions, answers = cabbage_quiz.draw(SEASONS, str(seed))
-        used = [day[1] for q in questions for day in questions[q]] + [a["price"] for a in answers.values()]
+        _, answers = cabbage_quiz.draw(SEASONS, str(seed))
+        used = [a["price"] - back for a in answers.values() for back in range(11)]
         assert len(used) == len(set(used)) == 220
 
 
@@ -55,25 +52,23 @@ def test_score_compares_with_guessing_the_same_as_today() -> None:
     assert cabbage_quiz.score(predictions, answers) == (3.0, 4.0)
 
 
-def test_shipped_quiz_has_20_questions_without_dates_or_answers() -> None:
-    text = cabbage.QUIZ_JSON.read_text(encoding="utf-8")
-    assert set(json.loads(text)) == {"quiz_id", "columns", "questions"}
-    assert not re.search(r"20\d\d|11[0-9]\.", text)
-    quiz_id, questions = cabbage.load_quiz()
-    assert quiz_id == "cabbage-01"
-    assert tuple(questions) == cabbage.QUESTIONS
-    for days in questions.values():
-        assert days.shape == (10, 3)
-        assert set(days[:, 0]) <= {6, 7, 8, 9, 10}
+def test_shipped_quiz_has_only_the_date_of_today() -> None:
+    quiz = json.loads(cabbage.QUIZ_JSON.read_text(encoding="utf-8"))
+    assert set(quiz) == {"quiz_id", "questions"}
+    assert quiz["quiz_id"] == "cabbage-01"
+    assert tuple(quiz["questions"]) == cabbage.QUESTIONS
+    for today in quiz["questions"].values():
+        assert today[:4] in ("2022", "2023")
+        assert date.fromisoformat(today).month in range(6, 11)
 
 
-def test_shipped_quiz_days_are_not_in_the_training_data() -> None:
-    known = {row[1:] for row in cabbage.read_rows()}
-    _, questions = cabbage.load_quiz()
-    for days in questions.values():
-        # 單獨一天可能剛好同價同量，連續兩天都一樣就是同一段日子。
-        same = [tuple(day) in known for day in days.tolist()]
-        assert not any(a and b for a, b in zip(same, same[1:]))
+def test_written_quiz_can_be_read_back(monkeypatch, tmp_path) -> None:
+    today = json.loads(cabbage.QUIZ_JSON.read_text(encoding="utf-8"))["questions"]
+    monkeypatch.setattr(cabbage_quiz.cabbage, "QUIZ_JSON", tmp_path / "quiz.json")
+    cabbage_quiz._write_quiz("cabbage-99", today)
+    quiz_id, questions = cabbage.load_quiz(tmp_path / "quiz.json")
+    assert quiz_id == "cabbage-99"
+    assert {q: h["日期"][-1].isoformat() for q, h in questions.items()} == today
 
 
 @pytest.mark.parametrize("name", ["build_briefs.py", "cabbage_quiz.py", "update_cabbage.py"])

@@ -138,18 +138,28 @@ def test_hand_in_file_is_complete_and_follows_the_documented_formula(pricing_cel
     assert "交件檔做好了" in pricing.text()
 
     def by_the_document(days) -> float:
-        prices = [day[1] for day in days]
-        values = dict(zip(FEATURES, (prices[-1], sum(prices) / 10, days[-1][2], days[-1][0])))
+        prices = [day[2] for day in days]
+        values = dict(zip(FEATURES, (prices[-1], sum(prices) / 10, days[-1][3], days[-1][1])))
         return data["model"]["bias"] + sum(
             f["weight"] * (values[f["name"]] - f["mean"]) / f["std"] for f in data["model"]["features"]
         )
 
     quiz = json.loads((folder / "data" / "cabbage_quiz.json").read_text(encoding="utf-8"))
-    for name, days in quiz["questions"].items():
-        assert data["predictions"][name] == pytest.approx(by_the_document(days))
+    past = cabbage.read_rows(cabbage.PAST_CSV)
+    for name, today in quiz["questions"].items():
+        end = [row[0] for row in past].index(today) + 1
+        assert data["predictions"][name] == pytest.approx(by_the_document(past[end - 10 : end]))
     rows = cabbage.read_rows()
     assert data["next_day"]["based_on"] == rows[-1][0]
-    assert data["next_day"]["prediction"] == pytest.approx(by_the_document([row[1:] for row in rows[-10:]]))
+    assert data["next_day"]["prediction"] == pytest.approx(by_the_document(rows[-10:]))
+
+
+def test_hand_in_does_not_send_the_student_to_a_section_this_notebook_does_not_have(pricing_cell) -> None:
+    two_tries(pricing_cell)
+    pricing_cell.click("產生交件檔")
+    assert "交件檔做好了" in pricing_cell.text()
+    assert "當今天算的" not in pricing_cell.text()
+    assert "第 5 節" not in pricing_cell.text()
 
 
 @pytest.mark.parametrize("note", ["", "  "])

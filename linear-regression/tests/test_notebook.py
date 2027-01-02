@@ -225,15 +225,16 @@ def test_advanced_hand_in_matches_the_chosen_try_and_passes_the_check(kernel, co
     chosen = data["trials"][data["chosen"] - 1]
     features = data["model"]["features"]
     assert [f["name"] for f in features] == chosen["features"]
-    values = {"今天價格": lambda p: p[-1], "近 5 日平均": lambda p: p[-5:].mean(), "近 10 日平均": lambda p: p.mean()}
+    values = {"今天價格": lambda p: p[-1], "近 5 日平均": lambda p: p[-5:].mean(), "近 10 日平均": lambda p: p[-10:].mean()}
 
-    def by_the_document(days) -> float:
-        return data["model"]["bias"] + sum(f["weight"] * (values[f["name"]](days[:, 1]) - f["mean"]) / f["std"] for f in features)
+    def by_the_document(history) -> float:
+        return data["model"]["bias"] + sum(f["weight"] * (values[f["name"]](history["價格"]) - f["mean"]) / f["std"] for f in features)
 
-    for name, days in cabbage.load_quiz()[1].items():
-        assert data["predictions"][name] == pytest.approx(by_the_document(days))
+    for name, history in cabbage.load_quiz()[1].items():
+        assert data["predictions"][name] == pytest.approx(by_the_document(history))
     output = capsys.readouterr().out
     assert "提醒" not in output
+    assert "三邊都算得出來" in output
     assert "老闆的老方法平均差 5.17 元，R² 0.66" in output
     assert output.count("訓練平均差") == len(data["trials"])
     for line in output.splitlines():

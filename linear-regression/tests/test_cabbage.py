@@ -64,6 +64,13 @@ def test_model_without_scaling_gets_mean_0_and_std_1(tmp_path) -> None:
     assert [(f["mean"], f["std"]) for f in data["model"]["features"]] == [(0, 1), (0, 1)]
 
 
+def test_saved_submission_says_which_day_the_prediction_is_from(tmp_path, capsys) -> None:
+    _save(tmp_path)
+    assert "下一個交易日的預測，是用 2026-12-31 當今天算的。隔天才交，請從第 5 節重跑。" in capsys.readouterr().out
+    _save(tmp_path, next_day=None)
+    assert "當今天算的" not in capsys.readouterr().out
+
+
 def test_missing_answers_are_named_and_no_file_is_written(tmp_path, capsys) -> None:
     predictions = {q: v for q, v in ALL.items() if q not in ("Q05", "Q12")} | {"Q03": float("nan")}
     assert _save(tmp_path, predictions=predictions) is None
@@ -101,29 +108,52 @@ class _Response:
 
 def test_latest_days_skips_closed_days_and_puts_today_last(monkeypatch) -> None:
     # 農業部新的在前，休市那天是代號 rest。
-    records = [_record(f"115.12.{d:02d}", price=float(d)) for d in range(31, 18, -1)]
-    records[3] = _record("115.12.28", code="rest", price=0.0, volume=0.0)
+    records = [_record(f"116.01.{d:02d}", price=float(d)) for d in range(31, 18, -1)]
+    records[3] = _record("116.01.28", code="rest", price=0.0, volume=0.0)
     monkeypatch.setattr(cabbage.urllib.request, "urlopen", lambda *a, **k: _Response(records))
-    today, days = cabbage.latest_days()
-    assert today == "2026-12-31"
-    assert days.shape == (10, 3)
-    assert days[-1].tolist() == [12, 31.0, 12.35]
-    assert days[:, 1].tolist() == [21, 22, 23, 24, 25, 26, 27, 29, 30, 31]
+    monkeypatch.setattr(cabbage, "read_rows", _rows_until("2026-12-31"))
+    today, history = cabbage.latest_days()
+    assert today == "2027-01-31" == history["日期"][-1].isoformat()
+    assert [history[name][-1] for name in ("月份", "價格", "交易量")] == [1, 31.0, 12.35]
+    assert history["價格"][-10:].tolist() == [21, 22, 23, 24, 25, 26, 27, 29, 30, 31]
+
+
+def _rows_until(last):
+    real = cabbage.read_rows
+    return lambda *path: [row for row in real(*path) if row[0] <= last]
+
+
+def test_latest_prices_replace_the_same_days_and_leave_no_gap(monkeypatch) -> None:
+    asked = []
+
+    def fetch(start, end):
+        asked.append(start)
+        return [(f"2026-12-{d}", 12, 99.0, 1.0) for d in range(18, 31)]
+
+    monkeypatch.setattr(cabbage, "read_rows", _rows_until("2026-06-30"))
+    monkeypatch.setattr(cabbage, "fetch_rows", fetch)
+    _, history = cabbage.latest_days()
+    assert asked == [date(2026, 6, 30)]  # 從菜價表的最後一天開始抓
+    days = history["日期"].tolist()
+    assert days == sorted(set(days))
+    monkeypatch.setattr(cabbage, "read_rows", _rows_until("2026-12-31"))
+    _, history = cabbage.latest_days()
+    days = history["日期"].tolist()
+    assert days == sorted(set(days))
+    assert history["價格"][days.index(date(2026, 12, 30))] == 99.0
 
 
 def _refuse(*_, **__):
     raise urllib.error.URLError("no network")
 
 
-def test_latest_days_reads_the_csv_when_the_site_is_unreachable(monkeypatch, tmp_path, capsys) -> None:
-    csv = tmp_path / "taipei2_cabbage.csv"
-    lines = [",".join(cabbage.COLUMNS)] + [f"2026-11-{d:02d},11,{d}.5,40" for d in range(1, 13)]
-    csv.write_text("\n".join(lines), encoding="utf-8-sig")
+def test_latest_days_reads_the_csv_when_the_site_is_unreachable(monkeypatch, capsys) -> None:
     monkeypatch.setattr(cabbage.urllib.request, "urlopen", _refuse)
-    monkeypatch.setattr(cabbage, "read_rows", lambda read=cabbage.read_rows: read(csv))
-    today, days = cabbage.latest_days()
-    assert today == "2026-11-12"
-    assert days[:, 1].tolist() == [d + 0.5 for d in range(3, 13)]
+    today, history = cabbage.latest_days()
+    rows = cabbage.read_rows()
+    assert today == rows[-1][0]
+    assert history["價格"][-10:].tolist() == [row[2] for row in rows[-10:]]
+    assert history["日期"][0] == date(2021, 1, 1)
     assert "連不上農業部" in capsys.readouterr().out
 
 

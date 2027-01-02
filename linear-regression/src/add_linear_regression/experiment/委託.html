@@ -256,7 +256,7 @@
     </div>
     <p class="rule"><strong>要贏過誰：</strong>老闆的老方法。今天賣多少，就猜下次也賣多少。看每次猜的和實際差幾元，平均起來就是平均差，越小越好。你的平均差比老闆的老方法小，才算幫上忙。</p>
     <p class="rule"><strong>留一部分當測試：</strong>最後 20% 的日子當測試資料，不拿來訓練，也不打亂。猜未來時，本來就只能用以前的資料。</p>
-    <p class="rule"><strong>考題：</strong><code>data/cabbage_quiz.json</code> 有 20 題，是別的年份的夏天和秋天。每題給連續 10 個交易日，最後一天是今天，沒有寫日期，也沒有答案。交到島上才知道成績。練習和考題用的日子不同，平均差可能不同。</p>
+    <p class="rule"><strong>考題：</strong><code>data/cabbage_quiz.json</code> 有 20 題，是 2022、2023 年的夏天和秋天。每題只寫今天的日期，沒有附答案。到今天為止的菜價，程式會從 <code>data/</code> 拿給你。交到島上才知道成績。練習和考題用的日子不同，平均差可能不同。</p>
     <p class="rule"><strong>真正的下一個交易日：</strong>另外猜一題還沒發生的。等價格公布，才知道誰猜得準。</p>
     <p class="rule"><strong>資料來源：</strong>農業部「<a href="https://data.gov.tw/dataset/8066">農產品交易行情</a>」，採用<a href="https://data.gov.tw/license">政府資料開放授權條款－第 1 版</a>。</p>
   </section>
@@ -297,15 +297,15 @@
 
   <section class="card">
     <h2><span class="no">4</span>進階班怎麼做</h2>
-    <p class="intro"><strong>創造欄位：</strong>一天的數字不只能直接用，還可以跟前幾天一起算出新的欄位，例如近 5 日平均。想想菜價漲跌的原因，做一個你自己的欄位。</p>
+    <p class="intro"><strong>創造欄位：</strong>一天的數字不只能直接用，還可以跟以前的日子一起算出新的欄位，例如近 5 日平均、近 30 天平均。年份、星期幾，或你另外找來的氣溫也可以。想想菜價漲跌的原因，做一個你自己的欄位。問自己一句：假設你真的站在那一天，你當時有辦法知道這件事嗎？</p>
     <div class="steps">
       <div class="step"><span class="k">第 1 格 ・ 請 AI 寫</span><b>資料</b><p>讀進資料，畫出價格的走勢，算出老闆的老方法平均差幾元。</p></div>
       <div class="step me"><span class="k">第 2 格 ・ 只有你寫</span><b>先寫假設</b><p>什麼會讓菜價漲跌？先寫下你的想法，再訓練。</p></div>
-      <div class="step"><span class="k">第 3 格 ・ 請 AI 寫</span><b>創造欄位</b><p>寫一個函式，從連續 10 個交易日算出今天的欄位。</p></div>
+      <div class="step"><span class="k">第 3 格 ・ 請 AI 寫</span><b>創造欄位</b><p>寫一個函式，從到今天為止的菜價算出今天的欄位。當場檢查練習資料、考題、下一個交易日三邊都算得出來。</p></div>
       <div class="step"><span class="k">第 4 格 ・ 請 AI 寫</span><b>訓練和比較</b><p>至少比較兩組欄位，每一組都看訓練和測試的平均差，有沒有贏過老闆的老方法。</p></div>
       <div class="step"><span class="k">第 5 格 ・ 請 AI 寫</span><b>考題和下一個交易日</b><p>用選好的模型，算出 20 題和下一個交易日的預測。</p></div>
       <div class="step me"><span class="k">第 6 格 ・ 只有你寫</span><b>你的判斷</b><p>寫下選擇的理由，和這次預測可不可信。不要請 AI 寫。</p></div>
-      <div class="step"><span class="k">最後一節 ・ 已經寫好</span><b>交件</b><p>跑一次，產生 <code>交件檔.json</code>，拿到島上交。</p></div>
+      <div class="step"><span class="k">最後一節 ・ 已經寫好</span><b>交件</b><p>跑一次，產生 <code>交件檔.json</code>，今天就拿到島上交。</p></div>
     </div>
     <p class="rule">在 <code>高麗菜猜價_進階.ipynb</code> 裡完成。一次請 AI 寫一格，跑過、看懂，再進行下一格。程式用這個專案已經裝上的 numpy、matplotlib、scikit-learn。</p>
   </section>
