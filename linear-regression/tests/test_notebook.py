@@ -198,8 +198,18 @@ def test_adding_income_is_more_accurate(common) -> None:
 
 
 def test_mae_is_introduced_once(folder) -> None:
-    text = "".join("".join(c["source"]) for path in folder.glob("*.ipynb") for c in source_of(folder, path.name))
-    assert text.count("MAE") == 1
+    mentions = [
+        (path.name, "".join(cell["source"]))
+        for path in folder.glob("*.ipynb")
+        for cell in source_of(folder, path.name)
+        if "MAE" in "".join(cell["source"])
+    ]
+    assert len(mentions) == 1
+    notebook, text = mentions[0]
+    assert notebook == NOTEBOOK
+    assert text.startswith("## 2 拉線挑戰")
+    assert text.count("MAE") == 2
+    assert text.endswith("英文縮寫是 MAE。  \n  MAE ＝ |猜的獲利 － 真正的獲利| 的總和 ÷ 攤位數")
 
 
 # ---- 進階班的交件檔 ----
