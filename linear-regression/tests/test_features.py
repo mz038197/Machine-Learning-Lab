@@ -106,9 +106,15 @@ HOLIDAYS = {date(2022, 9, 9), date(2023, 10, 9), date(2024, 2, 8)}
     lambda h: np.diff(h["價格"]).max(),
     lambda h: (h["價格"] / h["交易量"]).mean(),
     lambda h: np.corrcoef(h["價格"], h["交易量"])[0, 1],
+    lambda h: max(p for p, m in zip(h["價格"], h["月份"]) if m == h["月份"][-1]),
+    lambda h: np.sort(h["價格"])[-10:].mean(),
+    lambda h: np.sort(h["價格"])[:10].mean(),
+    lambda h: float(np.dot(h["價格"][::-1], 0.02 * 0.98 ** np.arange(len(h["價格"])))),
+    lambda h: sum(list(h["價格"])[-400:]) / 400,
     lambda h: next((i for i, p in enumerate(h["價格"][::-1]) if p > 90), 999),
 ], ids=["年份", "星期幾", "近 30 天平均", "近 400 天平均", "連假前", "去年同一天", "歷年同月平均", "到今天為止最高", "到今天為止最低", "第幾天",
-        "比過去幾成的日子貴", "最大的漲幅", "價格除以交易量的平均", "價格和交易量的相關", "離上次超過 90 元幾天"])
+        "比過去幾成的日子貴", "最大的漲幅", "價格除以交易量的平均", "價格和交易量的相關", "歷年同月最高", "最貴的 10 天", "最便宜的 10 天", "越近越重要的平均", "清單寫的近 400 天平均",
+        "離上次超過 90 元幾天"])
 def test_any_feature_known_today_passes(check, feature) -> None:
     assert check(feature) == [PASSED.strip()]
 
@@ -186,6 +192,23 @@ def test_only_the_feature_that_looks_back_too_far_is_named(capsys) -> None:
     )
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 2 and "考題：「近 600 天最高」歷史不夠長" in lines[1]
+
+
+@pytest.mark.parametrize("feature", [
+    lambda h: np.mean(list(h["價格"])[-600:]),
+    lambda h: np.mean(h["價格"].tolist()[-600:]),
+    lambda h: np.array(h["價格"])[-600:].mean(),
+    lambda h: h["價格"][::-1][:600].mean(),
+    lambda h: h["價格"][max(0, len(h["價格"]) - 600):].mean(),
+    lambda h: np.mean([p for p in h["價格"]][-600:]),
+])
+def test_looking_back_too_far_through_a_list_is_not_silently_shortened(check, feature) -> None:
+    assert check(feature, "近 600 天") == [FAILED, f" - 考題：「近 600 天」歷史不夠長，有 {_questions_shorter_than(600)} 題翻到資料的開頭了。請少翻幾天。"]
+
+
+def test_looking_back_too_far_with_a_date_loop_is_reported(check) -> None:
+    lines = check(lambda h: np.mean([p for d, p in zip(h["日期"], h["價格"]) if d >= _today(h) - timedelta(days=900)]), "近 900 天")
+    assert lines[1].startswith(" - 考題：「近 900 天」歷史不夠長，有 ")
 
 
 def test_looking_back_too_far_by_position_is_not_reported_as_a_code_error(check) -> None:

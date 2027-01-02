@@ -250,8 +250,8 @@ def _too_short(make_features, history, values):
     """
     asked = []
     _try(make_features, {name: _Watched.watch(values, asked) for name, values in history.items()})
-    if not asked:
-        return []
+    if not asked:  # list(price)[-600:] 這種先換成別的東西再拿的，上面看不到
+        return _changed_by_more_days(make_features, history, values)
     if values is None:
         return [None]
     if len(values) == 2:  # 第一個是今天價格，只剩一個可能
@@ -263,6 +263,36 @@ def _too_short(make_features, history, values):
         if padded and more and len(padded) == len(more):
             found |= {i for i, (now, a, b) in enumerate(zip(values, padded, more)) if _same(a, b) and not _same(now, a)}
     return sorted(found) or [None]
+
+
+def _changed_by_more_days(make_features, history, values):
+    """在開頭以前接上同一段歷史的重複。回傳接了答案會變、而且和更早的日子無關的欄位。
+
+    用全部歷史的欄位，例如平均、最高價、比過去幾成的日子貴，接上重複的日子不會變，或是跟著更早的日子變。
+    """
+    times = math.ceil(4000 / len(history["價格"]))
+    longer, high, low = (_try(make_features, _with_repeats(history, times, far))[0] for far in ((), (3, 3), (0.1, 0.1)))
+    if longer is None or high is None or low is None or not len(longer) == len(high) == len(low):
+        return []
+    if values is None:
+        return [None]
+    return [
+        i for i, (now, a, b, c) in enumerate(zip(values, longer, high, low))
+        if a == b == c and not _same(now, a)
+    ]
+
+
+def _with_repeats(history, times, far):
+    """前面接 times 份一樣的歷史，再往前接價格和交易量乘上 far 的幾份。"""
+    days = history["日期"]
+    shift = timedelta(days=364 * ((days[-1] - days[0]).days // 364 + 1))  # 一年差不多 364 天，星期幾也不變
+    scales = [*far, *[1] * times, 1]
+    copies = range(len(scales) - 1, -1, -1)
+    return {
+        "日期": np.concatenate([days - shift * i for i in copies]),
+        "月份": np.tile(history["月份"], len(scales)),
+        **{name: np.concatenate([history[name] * scale for scale in scales]) for name in ("價格", "交易量")},
+    }
 
 
 class _Watched(np.ndarray):
